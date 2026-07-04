@@ -1,0 +1,387 @@
+import type {
+  CardDef, CardInstance, Combatant, CombatEvent, EffectCtx, EnemyCtx, EnemyDef,
+  EnemyMove, EnemyState, FxKind, PotionDef, RelicDef, StatusId,
+} from './types';
+import type { RNG } from './rng';
+
+export interface CombatPlayerInit {
+  hp: number; maxHp: number; deck: CardInstance[]; relics: string[]; potions: string[]; gold: number;
+}
+
+export class CombatEngine {
+  player: Combatant & { energy: number; maxEnergy: number };
+  enemies: EnemyState[] = [];
+  hand: CardInstance[] = [];
+  drawPile: CardInstance[] = [];
+  discardPile: CardInstance[] = [];
+  exhaustPile: CardInstance[] = [];
+  potions: string[];
+  turn = 0;
+  goldStolen = 0;
+  over: 'win' | 'lose' | null = null;
+
+  private events: CombatEvent[] = [];
+  private uidNext = 1000;
+  private moves = new Map<number, EnemyMove>();
+  private relics: string[];
+
+  constructor(
+    private init: CombatPlayerInit,
+    enemyIds: string[],
+    private rng: RNG,
+    private cards: Record<string, CardDef>,
+    private enemyDefs: Record<string, EnemyDef>,
+    private relicDefs: Record<string, RelicDef>,
+    private potionDefs: Record<string, PotionDef> = {},
+  ) {
+    this.player = { hp: init.hp, maxHp: init.maxHp, block: 0, statuses: {}, energy: 3, maxEnergy: 3 };
+    this.potions = [...init.potions];
+    this.relics = [...init.relics];
+    this.drawPile = rng.shuffle(init.deck);
+    for (const id of enemyIds) this.spawn(id, true);
+  }
+
+  // ---------- 公共 API ----------
+
+  start(): void {
+    this.emit({
+      kind: 'combatStart',
+      enemies: this.enemies.map(e => ({ uid: e.uid, defId: e.defId, hp: e.hp, maxHp: e.maxHp })),
+    });
+    for (const e of this.enemies) this.rollIntent(e);
+    for (const rid of this.relics) this.relicDefs[rid]?.onCombatStart?.(this.makeCtx());
+    this.startPlayerTurn();
+  }
+
+  canPlay(uid: number): boolean {
+    if (this.over) return false;
+    const card = this.hand.find(c => c.uid === uid);
+    if (!card) return false;
+    const def = this.cards[card.defId];
+    if (!def) return false;
+    if (this.player.energy < this.costOf(card)) return false;
+    if (def.target === 'enemy' && !this.enemies.some(e => e.hp > 0)) return false;
+    return true;
+  }
+
+  playCard(uid: number, targetUid?: number): boolean {
+    if (!this.canPlay(uid)) return false;
+    const card = this.hand.find(c => c.uid === uid)!;
+    const def = this.cards[card.defId];
+    if (def.target === 'enemy') {
+      const t = targetUid !== undefined ? this.enemies.find(e => e.uid === targetUid) : undefined;
+      if (!t || t.hp <= 0) return false;
+    }
+    this.player.energy -= this.costOf(card);
+    this.hand = this.hand.filter(c => c.uid !== uid);
+    this.emit({ kind: 'playCard', card, targetUid });
+    def.play(this.makeCtx(targetUid, card));
+    if (def.type === 'power') {
+      // 能力牌：打出后直接移除，不进任何牌堆
+    } else if (def.exhaust) {
+      this.exhaustPile.push(card);
+      this.emit({ kind: 'exhaust', card });
+    } else {
+      this.discardPile.push(card);
+      this.emit({ kind: 'discard', card });
+    }
+    return true;
+  }
+
+  usePotion(index: number, targetUid?: number): boolean {
+    if (this.over) return false;
+    const pid = this.potions[index];
+    if (!pid) return false;
+    const def = this.potionDefs[pid];
+    if (!def) return false;
+    if (def.needsTarget) {
+      const t = targetUid !== undefined ? this.enemies.find(e => e.uid === targetUid) : undefined;
+      if (!t || t.hp <= 0) return false;
+    }
+    this.potions.splice(index, 1);
+    def.use(this.makeCtx(targetUid));
+    return true;
+  }
+
+  endTurn(): void {
+    if (this.over) return;
+    // 弃掉手牌
+    for (const card of this.hand) {
+      this.discardPile.push(card);
+      this.emit({ kind: 'discard', card });
+    }
+    this.hand = [];
+    // 玩家回合结束状态结算
+    this.endOfTurnStatuses(this.player, 'player');
+    if (this.over) return;
+    // 敌人行动
+    this.enemyTurn();
+    if (this.over) return;
+    // 新回合
+    this.startPlayerTurn();
+  }
+
+  drain(): CombatEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  // ---------- 内部实现 ----------
+
+  private emit(ev: CombatEvent): void { this.events.push(ev); }
+
+  private costOf(card: CardInstance): number {
+    const def = this.cards[card.defId];
+    return card.upgraded && def.upCost !== undefined ? def.upCost : def.cost;
+  }
+
+  private spawn(defId: string, initial = false): EnemyState {
+    const def = this.enemyDefs[defId];
+    const state: EnemyState = {
+      uid: this.uidNext++,
+      defId,
+      hp: 0,
+      maxHp: this.rng.int(def.maxHp[0], def.maxHp[1]),
+      block: 0,
+      statuses: {},
+      intent: { kind: 'unknown' },
+      moveHistory: [],
+      phase: 0,
+    };
+    state.hp = state.maxHp;
+    this.enemies.push(state);
+    if (!initial) {
+      this.emit({ kind: 'summon', uid: state.uid, defId, hp: state.hp, maxHp: state.maxHp });
+      this.rollIntent(state);
+    }
+    return state;
+  }
+
+  private rollIntent(enemy: EnemyState): void {
+    const def = this.enemyDefs[enemy.defId];
+    const move = def.nextMove(enemy, this.rng);
+    this.moves.set(enemy.uid, move);
+    enemy.intent = move.intent;
+    this.emit({ kind: 'intent', uid: enemy.uid, intent: move.intent });
+  }
+
+  private startPlayerTurn(): void {
+    this.turn++;
+    this.emit({ kind: 'turnStart', who: 'player', turn: this.turn });
+    this.player.block = 0;
+    this.player.energy = this.player.maxEnergy;
+    this.emit({ kind: 'energy', value: this.player.energy });
+    for (const rid of this.relics) this.relicDefs[rid]?.onTurnStart?.(this.makeCtx());
+    this.draw(5);
+  }
+
+  private draw(n: number): void {
+    for (let i = 0; i < n; i++) {
+      if (this.drawPile.length === 0) {
+        if (this.discardPile.length === 0) return;
+        this.drawPile = this.rng.shuffle(this.discardPile);
+        this.discardPile = [];
+        this.emit({ kind: 'shuffle' });
+      }
+      const card = this.drawPile.shift()!;
+      this.hand.push(card);
+      this.emit({ kind: 'draw', card });
+    }
+  }
+
+  private makeCtx(targetUid?: number, card?: CardInstance): EffectCtx {
+    const up = card?.upgraded ?? false;
+    const def = card ? this.cards[card.defId] : undefined;
+    return {
+      up,
+      targetUid,
+      n: (key: string) => (def ? def.v[key][up ? 1 : 0] : 0),
+      attack: (target, dmg, times = 1, fx = 'slash') => {
+        for (let i = 0; i < times; i++) {
+          if (this.over) return;
+          if (target === 'all') {
+            for (const e of this.enemies) {
+              if (e.hp > 0) this.dealDamage(this.player, e, dmg, fx);
+            }
+          } else {
+            const e = this.enemies.find(x => x.uid === target);
+            if (e && e.hp > 0) this.dealDamage(this.player, e, dmg, fx);
+          }
+        }
+      },
+      gainBlock: (amount) => {
+        const total = amount + (this.player.statuses.dexterity ?? 0);
+        this.player.block += Math.max(0, total);
+        this.emit({ kind: 'block', target: 'player', amount: Math.max(0, total), total: this.player.block });
+      },
+      applyStatus: (target, st, amount) => {
+        if (target === 'player') this.addStatus(this.player, 'player', st, amount);
+        else if (target === 'all') {
+          for (const e of this.enemies) if (e.hp > 0) this.addStatus(e, e.uid, st, amount);
+        } else {
+          const e = this.enemies.find(x => x.uid === target);
+          if (e && e.hp > 0) this.addStatus(e, e.uid, st, amount);
+        }
+      },
+      draw: (n) => this.draw(n),
+      gainEnergy: (n) => {
+        this.player.energy += n;
+        this.emit({ kind: 'energy', value: this.player.energy });
+      },
+      heal: (n) => this.heal(this.player, 'player', n),
+      loseHp: (n) => this.loseHp(this.player, 'player', n, 'none'),
+    };
+  }
+
+  private makeEnemyCtx(enemy: EnemyState): EnemyCtx {
+    return {
+      self: enemy,
+      attackPlayer: (dmg, times = 1, fx = 'slash') => {
+        for (let i = 0; i < times; i++) {
+          if (this.over || enemy.hp <= 0) return;
+          this.dealDamage(enemy, this.player, dmg, fx);
+        }
+      },
+      gainBlock: (n) => {
+        const total = Math.max(0, n + (enemy.statuses.dexterity ?? 0));
+        enemy.block += total;
+        this.emit({ kind: 'block', target: enemy.uid, amount: total, total: enemy.block });
+      },
+      applyToPlayer: (st, n) => this.addStatus(this.player, 'player', st, n),
+      applyToSelf: (st, n) => this.addStatus(enemy, enemy.uid, st, n),
+      applyToAllies: (st, n) => {
+        for (const e of this.enemies) {
+          if (e.hp > 0 && e.uid !== enemy.uid) this.addStatus(e, e.uid, st, n);
+        }
+      },
+      summon: (defId) => { this.spawn(defId); },
+      stealGold: (n) => {
+        const amount = Math.min(n, this.init.gold - this.goldStolen);
+        if (amount <= 0) return;
+        this.goldStolen += amount;
+        this.emit({ kind: 'goldStolen', amount });
+      },
+      heal: (n) => this.heal(enemy, enemy.uid, n),
+    };
+  }
+
+  private addStatus(who: Combatant, ref: 'player' | number, st: StatusId, amount: number): void {
+    who.statuses[st] = (who.statuses[st] ?? 0) + amount;
+    this.emit({ kind: 'status', target: ref, status: st, amount, total: who.statuses[st]! });
+  }
+
+  private dealDamage(source: Combatant, target: Combatant, base: number, fx: FxKind): void {
+    const targetRef: 'player' | number = target === this.player ? 'player' : (target as EnemyState).uid;
+    const str = source.statuses.strength ?? 0;
+    let amount = (base + str);
+    if (target.statuses.vulnerable) amount *= 1.5;
+    if (source.statuses.weak) amount *= 0.75;
+    amount = Math.max(0, Math.floor(amount));
+    const blocked = Math.min(target.block, amount);
+    target.block -= blocked;
+    const hpLoss = amount - blocked;
+    target.hp -= hpLoss;
+    this.emit({ kind: 'damage', target: targetRef, amount, blocked, hpAfter: target.hp, fx });
+    // 荆棘反弹（不受力量/虚弱/易伤影响，走格挡）
+    const thorns = target.statuses.thorns ?? 0;
+    if (thorns > 0 && source.hp > 0) {
+      const srcRef: 'player' | number = source === this.player ? 'player' : (source as EnemyState).uid;
+      const tBlocked = Math.min(source.block, thorns);
+      source.block -= tBlocked;
+      source.hp -= thorns - tBlocked;
+      this.emit({ kind: 'damage', target: srcRef, amount: thorns, blocked: tBlocked, hpAfter: source.hp, fx: 'none' });
+      this.checkDeath(source);
+    }
+    this.checkDeath(target);
+  }
+
+  private loseHp(who: Combatant, ref: 'player' | number, n: number, fx: FxKind): void {
+    if (n <= 0 || who.hp <= 0) return;
+    who.hp -= n;
+    this.emit({ kind: 'damage', target: ref, amount: n, blocked: 0, hpAfter: who.hp, fx });
+    this.checkDeath(who);
+  }
+
+  private heal(who: Combatant, ref: 'player' | number, n: number): void {
+    if (n <= 0 || who.hp <= 0) return;
+    const before = who.hp;
+    who.hp = Math.min(who.maxHp, who.hp + n);
+    this.emit({ kind: 'heal', target: ref, amount: who.hp - before, hpAfter: who.hp });
+  }
+
+  private checkDeath(who: Combatant): void {
+    if (this.over) return;
+    if (who === this.player) {
+      if (this.player.hp <= 0) {
+        this.player.hp = 0;
+        this.over = 'lose';
+        this.emit({ kind: 'lose' });
+      }
+      return;
+    }
+    const enemy = who as EnemyState;
+    if (enemy.hp <= 0) {
+      // moves 里仍有记录说明尚未发过 die，保证 die 只发一次
+      if (this.moves.has(enemy.uid)) {
+        this.moves.delete(enemy.uid);
+        this.emit({ kind: 'die', uid: enemy.uid });
+      }
+      if (this.enemies.every(e => e.hp <= 0)) {
+        this.over = 'win';
+        this.emit({ kind: 'win' });
+      }
+    }
+  }
+
+  private enemyTurn(): void {
+    this.emit({ kind: 'turnStart', who: 'enemy', turn: this.turn });
+    // 快照：本回合中被召唤的新敌人不在当回合行动
+    for (const enemy of [...this.enemies]) {
+      if (this.over) return;
+      if (enemy.hp <= 0) continue;
+      enemy.block = 0; // 敌人在自己行动前清格挡
+      const move = this.moves.get(enemy.uid);
+      if (move) {
+        this.emit({ kind: 'enemyMove', uid: enemy.uid, moveId: move.id });
+        move.act(this.makeEnemyCtx(enemy));
+        enemy.moveHistory.push(move.id);
+      }
+      if (this.over) return;
+      if (enemy.hp > 0) {
+        this.endOfTurnStatuses(enemy, enemy.uid);
+      }
+      if (this.over) return;
+      if (enemy.hp > 0) {
+        this.rollIntent(enemy);
+      }
+    }
+  }
+
+  private endOfTurnStatuses(who: Combatant, ref: 'player' | number): void {
+    const st = who.statuses;
+    // 中毒：扣 HP=层数（无视格挡），再减 1 层
+    if (st.poison && who.hp > 0) {
+      this.loseHp(who, ref, st.poison, 'poison');
+      st.poison -= 1;
+      if (st.poison <= 0) delete st.poison;
+    }
+    // 灼烧：扣 HP=层数，不衰减
+    if (st.burn && who.hp > 0) {
+      this.loseHp(who, ref, st.burn, 'fire');
+    }
+    // 再生：回 HP=层数，再减 1 层
+    if (st.regen && who.hp > 0) {
+      this.heal(who, ref, st.regen);
+      st.regen -= 1;
+      if (st.regen <= 0) delete st.regen;
+    }
+    // 虚弱/易伤衰减
+    if (st.weak) { st.weak -= 1; if (st.weak <= 0) delete st.weak; }
+    if (st.vulnerable) { st.vulnerable -= 1; if (st.vulnerable <= 0) delete st.vulnerable; }
+    // 仪式：回合结束获得等量力量
+    if (st.ritual && who.hp > 0) {
+      this.addStatus(who, ref, 'strength', st.ritual);
+    }
+  }
+}
