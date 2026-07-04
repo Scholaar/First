@@ -79,7 +79,7 @@ export class CombatEngine {
     def.play(this.makeCtx(targetUid, card));
     if (def.type === 'power') {
       // 能力牌：打出后直接移除，不进任何牌堆
-    } else if (def.exhaust) {
+    } else if (def.exhaust && !(card.upgraded && def.noExhaustWhenUpgraded)) {
       this.exhaustPile.push(card);
       this.emit({ kind: 'exhaust', card });
     } else {
@@ -170,10 +170,13 @@ export class CombatEngine {
   private startPlayerTurn(): void {
     this.turn++;
     this.emit({ kind: 'turnStart', who: 'player', turn: this.turn });
-    if (this.player.block > 0) {
+    if (this.player.block > 0 && !this.player.statuses.barricade) { // 街垒：不清格挡
       this.player.block = 0;
       this.emit({ kind: 'block', target: 'player', amount: 0, total: 0 });
     }
+    // 恶魔形态：回合开始获得等量力量
+    const demon = this.player.statuses.demonForm ?? 0;
+    if (demon > 0) this.addStatus(this.player, 'player', 'strength', demon);
     this.player.energy = this.player.maxEnergy;
     this.emit({ kind: 'energy', value: this.player.energy });
     for (const rid of this.relics) this.relicDefs[rid]?.onTurnStart?.(this.makeCtx());
@@ -188,8 +191,9 @@ export class CombatEngine {
         this.discardPile = [];
         this.emit({ kind: 'shuffle' });
       }
-      const card = this.drawPile.shift()!;
-      this.hand.push(card);
+      // 牌堆顶 = 数组末尾；新抽的牌插到手牌头部（手牌保持牌堆内的先后顺序）
+      const card = this.drawPile.pop()!;
+      this.hand.unshift(card);
       this.emit({ kind: 'draw', card });
     }
   }
@@ -202,18 +206,20 @@ export class CombatEngine {
       targetUid,
       n: (key: string) => (def ? def.v[key][up ? 1 : 0] : 0),
       attack: (target, dmg, times = 1, fx = 'slash') => {
+        let total = 0;
         for (let i = 0; i < times; i++) {
-          if (this.over) return;
+          if (this.over) return total;
           if (target === 'all') {
             for (const e of this.enemies) {
               if (this.over) break;
-              if (e.hp > 0) this.dealDamage(this.player, e, dmg, fx);
+              if (e.hp > 0) total += this.dealDamage(this.player, e, dmg, fx);
             }
           } else {
             const e = this.enemies.find(x => x.uid === target);
-            if (e && e.hp > 0) this.dealDamage(this.player, e, dmg, fx);
+            if (e && e.hp > 0) total += this.dealDamage(this.player, e, dmg, fx);
           }
         }
+        return total;
       },
       gainBlock: (amount) => {
         const total = amount + (this.player.statuses.dexterity ?? 0);
@@ -236,7 +242,43 @@ export class CombatEngine {
       },
       heal: (n) => this.heal(this.player, 'player', n),
       loseHp: (n) => this.loseHp(this.player, 'player', n, 'none'),
+      blockValue: () => this.player.block,
+      exhaustRandomHand: (n) => {
+        for (let i = 0; i < n; i++) {
+          if (this.hand.length === 0) return;
+          this.exhaustFromHand(this.rng.pick(this.hand));
+        }
+      },
+      exhaustCard: (uid) => {
+        const c = this.hand.find(x => x.uid === uid);
+        if (c) this.exhaustFromHand(c);
+      },
+      exhaustNonAttacks: () => {
+        const targets = this.hand.filter(c => this.cards[c.defId]?.type !== 'attack');
+        for (const c of targets) this.exhaustFromHand(c);
+        return targets.length;
+      },
+      upgradeRandomHand: () => {
+        const candidates = this.hand.filter(c => !c.upgraded);
+        if (candidates.length === 0) return;
+        this.rng.pick(candidates).upgraded = true;
+      },
+      doubleStatus: (st) => {
+        const cur = this.player.statuses[st] ?? 0;
+        if (cur > 0) this.addStatus(this.player, 'player', st, cur);
+      },
+      playerStatus: (st) => this.player.statuses[st] ?? 0,
+      isDead: (uid) => {
+        const e = this.enemies.find(x => x.uid === uid);
+        return !e || e.hp <= 0;
+      },
     };
+  }
+
+  private exhaustFromHand(card: CardInstance): void {
+    this.hand = this.hand.filter(c => c.uid !== card.uid);
+    this.exhaustPile.push(card);
+    this.emit({ kind: 'exhaust', card });
   }
 
   private makeEnemyCtx(enemy: EnemyState): EnemyCtx {
@@ -276,7 +318,7 @@ export class CombatEngine {
     this.emit({ kind: 'status', target: ref, status: st, amount, total: who.statuses[st]! });
   }
 
-  private dealDamage(source: Combatant, target: Combatant, base: number, fx: FxKind): void {
+  private dealDamage(source: Combatant, target: Combatant, base: number, fx: FxKind): number {
     const targetRef: 'player' | number = target === this.player ? 'player' : (target as EnemyState).uid;
     const str = source.statuses.strength ?? 0;
     let amount = (base + str);
@@ -285,6 +327,7 @@ export class CombatEngine {
     amount = Math.max(0, Math.floor(amount));
     const blocked = Math.min(target.block, amount);
     target.block -= blocked;
+    const hpBefore = Math.max(0, target.hp);
     const hpLoss = amount - blocked;
     target.hp -= hpLoss;
     this.emit({ kind: 'damage', target: targetRef, amount, blocked, hpAfter: target.hp, fx });
@@ -299,6 +342,8 @@ export class CombatEngine {
       this.checkDeath(source);
     }
     this.checkDeath(target);
+    // 实际伤害 = 穿透格挡的 HP 损失（不计溢出斩杀部分）
+    return Math.min(hpLoss, hpBefore);
   }
 
   private loseHp(who: Combatant, ref: 'player' | number, n: number, fx: FxKind): void {
@@ -345,7 +390,7 @@ export class CombatEngine {
     for (const enemy of [...this.enemies]) {
       if (this.over) return;
       if (enemy.hp <= 0) continue;
-      if (enemy.block > 0) { // 敌人在自己行动前清格挡
+      if (enemy.block > 0 && !enemy.statuses.barricade) { // 敌人在自己行动前清格挡（街垒除外）
         enemy.block = 0;
         this.emit({ kind: 'block', target: enemy.uid, amount: 0, total: 0 });
       }
@@ -400,6 +445,11 @@ export class CombatEngine {
     // 仪式：回合结束获得等量力量
     if (st.ritual && who.hp > 0) {
       this.addStatus(who, ref, 'strength', st.ritual);
+    }
+    // 金属化：回合结束获得等量格挡
+    if (st.metallicize && who.hp > 0) {
+      who.block += st.metallicize;
+      this.emit({ kind: 'block', target: ref, amount: st.metallicize, total: who.block });
     }
   }
 }

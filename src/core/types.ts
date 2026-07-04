@@ -12,6 +12,7 @@ export interface CardDef {
   upCost?: number;         // 升级后费用（可选）
   target: TargetMode;
   exhaust?: boolean;       // 消耗
+  noExhaustWhenUpgraded?: boolean; // 升级后不再消耗（配合 exhaust: true）
   desc: string;            // 中文描述，{d}=伤害 {b}=格挡 {m}=其他数值占位
   // 数值表：base/upgraded 两套，效果函数从这里取数
   v: Record<string, [number, number]>;
@@ -24,18 +25,26 @@ export interface CardInstance { uid: number; defId: string; upgraded: boolean; }
 export interface EffectCtx {
   up: boolean;                                  // 是否已升级
   n: (key: string) => number;                   // 取数值表（自动按升级取）
-  attack: (targetUid: number | 'all', dmg: number, times?: number, fx?: FxKind) => void;
+  attack: (targetUid: number | 'all', dmg: number, times?: number, fx?: FxKind) => number; // 返回实际总伤害（reaper 治疗用）
   gainBlock: (amount: number) => void;
   applyStatus: (target: number | 'player' | 'all', st: StatusId, amount: number) => void;
   draw: (n: number) => void;
   gainEnergy: (n: number) => void;
   heal: (n: number) => void;
   loseHp: (n: number) => void;                  // 直接失去HP（无视格挡）
+  blockValue: () => number;                     // 玩家当前格挡值（bodySlam/entrench 用）
+  exhaustRandomHand: (n: number) => void;       // 随机消耗 n 张手牌
+  exhaustCard: (uid: number) => void;           // 消耗指定手牌
+  exhaustNonAttacks: () => number;              // 消耗全部非攻击手牌，返回张数（secondWind 用）
+  upgradeRandomHand: () => void;                // 随机升级 1 张未升级手牌（战斗内）
+  doubleStatus: (st: StatusId) => void;         // 玩家指定状态层数翻倍（limitBreak/entrench 类）
+  playerStatus: (st: StatusId) => number;       // 玩家状态层数（heavyBlade 用）
+  isDead: (uid: number) => boolean;             // 目标是否已死亡（feed 用）
   targetUid?: number;                           // 指向性卡的目标
 }
 
 // ---------- 状态 ----------
-export type StatusId = 'strength' | 'dexterity' | 'weak' | 'vulnerable' | 'poison' | 'burn' | 'regen' | 'thorns' | 'ritual';
+export type StatusId = 'strength' | 'dexterity' | 'weak' | 'vulnerable' | 'poison' | 'burn' | 'regen' | 'thorns' | 'ritual' | 'metallicize' | 'barricade' | 'demonForm';
 
 // ---------- 战斗单位 ----------
 export interface Combatant {
