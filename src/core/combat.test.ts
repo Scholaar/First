@@ -133,3 +133,21 @@ describe('胜负', () => {
     expect(e.over).toBe('lose');
   });
 });
+
+describe('事件流补全', () => {
+  it('中毒衰减发出 status 事件（递减后的总层数）', () => {
+    const e = engine(['poisonCard','strike','strike','strike','strike']);
+    e.playCard(e.hand[0].uid, e.enemies[0].uid);      // 4层毒
+    e.drain();
+    e.endTurn();                                      // 敌人回合结束：毒 4→3
+    const evs = e.drain();
+    expect(evs.some(v => v.kind === 'status' && v.status === 'poison' && v.amount === -1 && v.total === 3)).toBe(true);
+  });
+  it('出牌发出 energy 事件', () => {
+    const e = engine(['strike','strike','strike','strike','strike']);
+    e.drain();
+    e.playCard(e.hand[0].uid, e.enemies[0].uid);      // 1费 → 剩2
+    const evs = e.drain();
+    expect(evs.some(v => v.kind === 'energy' && v.value === 2)).toBe(true);
+  });
+});

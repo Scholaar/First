@@ -73,6 +73,7 @@ export class CombatEngine {
       if (!t || t.hp <= 0) return false;
     }
     this.player.energy -= this.costOf(card);
+    this.emit({ kind: 'energy', value: this.player.energy });
     this.hand = this.hand.filter(c => c.uid !== uid);
     this.emit({ kind: 'playCard', card, targetUid });
     def.play(this.makeCtx(targetUid, card));
@@ -169,7 +170,10 @@ export class CombatEngine {
   private startPlayerTurn(): void {
     this.turn++;
     this.emit({ kind: 'turnStart', who: 'player', turn: this.turn });
-    this.player.block = 0;
+    if (this.player.block > 0) {
+      this.player.block = 0;
+      this.emit({ kind: 'block', target: 'player', amount: 0, total: 0 });
+    }
     this.player.energy = this.player.maxEnergy;
     this.emit({ kind: 'energy', value: this.player.energy });
     for (const rid of this.relics) this.relicDefs[rid]?.onTurnStart?.(this.makeCtx());
@@ -202,6 +206,7 @@ export class CombatEngine {
           if (this.over) return;
           if (target === 'all') {
             for (const e of this.enemies) {
+              if (this.over) break;
               if (e.hp > 0) this.dealDamage(this.player, e, dmg, fx);
             }
           } else {
@@ -340,7 +345,10 @@ export class CombatEngine {
     for (const enemy of [...this.enemies]) {
       if (this.over) return;
       if (enemy.hp <= 0) continue;
-      enemy.block = 0; // 敌人在自己行动前清格挡
+      if (enemy.block > 0) { // 敌人在自己行动前清格挡
+        enemy.block = 0;
+        this.emit({ kind: 'block', target: enemy.uid, amount: 0, total: 0 });
+      }
       const move = this.moves.get(enemy.uid);
       if (move) {
         this.emit({ kind: 'enemyMove', uid: enemy.uid, moveId: move.id });
@@ -364,6 +372,7 @@ export class CombatEngine {
     if (st.poison && who.hp > 0) {
       this.loseHp(who, ref, st.poison, 'poison');
       st.poison -= 1;
+      this.emit({ kind: 'status', target: ref, status: 'poison', amount: -1, total: Math.max(0, st.poison) });
       if (st.poison <= 0) delete st.poison;
     }
     // 灼烧：扣 HP=层数，不衰减
@@ -374,11 +383,20 @@ export class CombatEngine {
     if (st.regen && who.hp > 0) {
       this.heal(who, ref, st.regen);
       st.regen -= 1;
+      this.emit({ kind: 'status', target: ref, status: 'regen', amount: -1, total: Math.max(0, st.regen) });
       if (st.regen <= 0) delete st.regen;
     }
     // 虚弱/易伤衰减
-    if (st.weak) { st.weak -= 1; if (st.weak <= 0) delete st.weak; }
-    if (st.vulnerable) { st.vulnerable -= 1; if (st.vulnerable <= 0) delete st.vulnerable; }
+    if (st.weak) {
+      st.weak -= 1;
+      this.emit({ kind: 'status', target: ref, status: 'weak', amount: -1, total: Math.max(0, st.weak) });
+      if (st.weak <= 0) delete st.weak;
+    }
+    if (st.vulnerable) {
+      st.vulnerable -= 1;
+      this.emit({ kind: 'status', target: ref, status: 'vulnerable', amount: -1, total: Math.max(0, st.vulnerable) });
+      if (st.vulnerable <= 0) delete st.vulnerable;
+    }
     // 仪式：回合结束获得等量力量
     if (st.ritual && who.hp > 0) {
       this.addStatus(who, ref, 'strength', st.ritual);
