@@ -1,0 +1,156 @@
+// ---------- 卡牌 ----------
+export type CardType = 'attack' | 'skill' | 'power';
+export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare';
+export type TargetMode = 'enemy' | 'allEnemies' | 'self';
+
+export interface CardDef {
+  id: string;
+  name: string;
+  type: CardType;
+  rarity: Rarity;
+  cost: number;            // 升级不改费的卡填相同值
+  upCost?: number;         // 升级后费用（可选）
+  target: TargetMode;
+  exhaust?: boolean;       // 消耗
+  desc: string;            // 中文描述，{d}=伤害 {b}=格挡 {m}=其他数值占位
+  // 数值表：base/upgraded 两套，效果函数从这里取数
+  v: Record<string, [number, number]>;
+  play: (ctx: EffectCtx) => void;
+}
+
+export interface CardInstance { uid: number; defId: string; upgraded: boolean; }
+
+// 效果执行上下文（CombatEngine 实现并传入 play）
+export interface EffectCtx {
+  up: boolean;                                  // 是否已升级
+  n: (key: string) => number;                   // 取数值表（自动按升级取）
+  attack: (targetUid: number | 'all', dmg: number, times?: number, fx?: FxKind) => void;
+  gainBlock: (amount: number) => void;
+  applyStatus: (target: number | 'player' | 'all', st: StatusId, amount: number) => void;
+  draw: (n: number) => void;
+  gainEnergy: (n: number) => void;
+  heal: (n: number) => void;
+  loseHp: (n: number) => void;                  // 直接失去HP（无视格挡）
+  targetUid?: number;                           // 指向性卡的目标
+}
+
+// ---------- 状态 ----------
+export type StatusId = 'strength' | 'dexterity' | 'weak' | 'vulnerable' | 'poison' | 'burn' | 'regen' | 'thorns' | 'ritual';
+
+// ---------- 战斗单位 ----------
+export interface Combatant {
+  hp: number;
+  maxHp: number;
+  block: number;
+  statuses: Partial<Record<StatusId, number>>;
+}
+
+export type IntentKind = 'attack' | 'multiattack' | 'defend' | 'buff' | 'debuff' | 'summon' | 'unknown';
+export interface Intent { kind: IntentKind; dmg?: number; times?: number; }
+
+export interface EnemyState extends Combatant {
+  uid: number;
+  defId: string;
+  intent: Intent;
+  moveHistory: string[];   // AI 用：已用招式 id
+  phase: number;           // Boss 阶段（普通敌人恒 0）
+}
+
+// ---------- 敌人定义 ----------
+export interface EnemyMove {
+  id: string;
+  intent: Intent;
+  act: (ctx: EnemyCtx) => void;
+}
+export interface EnemyDef {
+  id: string;
+  name: string;
+  maxHp: [number, number];        // 随机区间
+  kind: 'normal' | 'elite' | 'boss';
+  // 返回下一招（AI）。self 含 moveHistory/phase/hp 供决策
+  nextMove: (self: EnemyState, rng: RngLike) => EnemyMove;
+}
+export interface EnemyCtx {
+  self: EnemyState;
+  attackPlayer: (dmg: number, times?: number, fx?: FxKind) => void;
+  gainBlock: (n: number) => void;
+  applyToPlayer: (st: StatusId, n: number) => void;
+  applyToSelf: (st: StatusId, n: number) => void;
+  applyToAllies: (st: StatusId, n: number) => void;
+  summon: (defId: string) => void;
+  stealGold: (n: number) => void;
+  heal: (n: number) => void;
+}
+export interface RngLike { next(): number; int(min: number, max: number): number; pick<T>(arr: T[]): T; shuffle<T>(arr: T[]): T[]; }
+
+// ---------- 特效种类（事件流里携带，场景层决定播放什么） ----------
+export type FxKind = 'slash' | 'heavy' | 'fire' | 'poison' | 'magic' | 'none';
+
+// ---------- 战斗事件流 ----------
+export type CombatEvent =
+  | { kind: 'combatStart'; enemies: { uid: number; defId: string; hp: number; maxHp: number }[] }
+  | { kind: 'turnStart'; who: 'player' | 'enemy'; turn: number }
+  | { kind: 'energy'; value: number }
+  | { kind: 'draw'; card: CardInstance }
+  | { kind: 'shuffle' }
+  | { kind: 'playCard'; card: CardInstance; targetUid?: number }
+  | { kind: 'discard'; card: CardInstance }
+  | { kind: 'exhaust'; card: CardInstance }
+  | { kind: 'enemyMove'; uid: number; moveId: string }
+  | { kind: 'damage'; target: 'player' | number; amount: number; blocked: number; hpAfter: number; fx: FxKind }
+  | { kind: 'block'; target: 'player' | number; amount: number; total: number }
+  | { kind: 'status'; target: 'player' | number; status: StatusId; amount: number; total: number }
+  | { kind: 'heal'; target: 'player' | number; amount: number; hpAfter: number }
+  | { kind: 'die'; uid: number }
+  | { kind: 'summon'; uid: number; defId: string; hp: number; maxHp: number }
+  | { kind: 'intent'; uid: number; intent: Intent }
+  | { kind: 'goldStolen'; amount: number }
+  | { kind: 'phase'; uid: number; phase: number; name: string }
+  | { kind: 'win' }
+  | { kind: 'lose' };
+
+// ---------- 遗物 ----------
+export interface RelicDef {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  // 钩子（都可选）；CombatEngine / RunState 在对应时机调用
+  onCombatStart?: (ctx: EffectCtx) => void;
+  onTurnStart?: (ctx: EffectCtx) => void;
+  onCombatEnd?: (run: RunLike) => void;
+  shopDiscount?: number;   // 0.8 = 8折
+  restBonus?: boolean;     // 篝火休息额外+10HP
+  goldBonus?: number;      // 战斗奖励额外金币
+}
+
+// ---------- 药水 ----------
+export interface PotionDef {
+  id: string;
+  name: string;
+  desc: string;
+  price: number;
+  needsTarget: boolean;
+  use: (ctx: EffectCtx) => void;
+}
+
+// ---------- 地图 ----------
+export type NodeType = 'combat' | 'elite' | 'event' | 'rest' | 'shop' | 'treasure' | 'boss';
+export interface MapNode { id: number; row: number; col: number; type: NodeType; next: number[]; }
+export interface GameMap { nodes: MapNode[]; rows: number; }
+
+// ---------- 事件 ----------
+export interface EventChoice { text: string; result: string; apply: (run: RunLike, rng: RngLike) => void; }
+export interface EventDef { id: string; name: string; desc: string; choices: EventChoice[]; }
+
+// ---------- 单局状态（run.ts 实现类，这里是接口给 data 层用） ----------
+export interface RunLike {
+  hp: number; maxHp: number; gold: number;
+  deck: CardInstance[]; relics: string[]; potions: string[];
+  addCard(defId: string): void;
+  removeCard(uid: number): void;
+  addRelic(id: string): void;
+  addPotion(id: string): boolean;   // 满3个返回 false
+  heal(n: number): void;
+  damage(n: number): void;
+}
