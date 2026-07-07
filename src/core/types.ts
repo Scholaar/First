@@ -80,6 +80,8 @@ export interface EnemyDef {
   nextMove: (self: EnemyState, rng: RngLike, allies?: EnemyState[]) => EnemyMove;
   // 入场钩子（战斗开始或被召唤时调用；石像守卫开局荆棘用）
   onSpawn?: (ctx: EnemyCtx) => void;
+  // 受伤后行动前重新掷定意图，供分裂/转阶类敌人使用
+  reassessOnHpChange?: boolean;
 }
 export interface EnemyCtx {
   self: EnemyState;

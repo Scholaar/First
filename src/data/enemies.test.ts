@@ -44,4 +44,25 @@ describe('敌人数据', () => {
     e.endTurn();
     expect(e.enemies.filter(x => x.hp > 0).length).toBe(2);
   });
+  it('随机AI敌人（盗贼）受伤后不重掷意图，执行招式与显示一致', () => {
+    const e = eng(['bandit'], 2);
+    e.endTurn();                       // 第1回合固定偷袭；回合末掷出随机意图并展示
+    const bandit = e.enemies[0];
+    const shown = bandit.intent;
+    expect(shown.kind).toBe('multiattack');  // seed=2 展示连斩；旧的"受伤必重掷"会掷成 stab
+    bandit.hp -= 5;                    // 受伤
+    expect(bandit.intent).toBe(shown); // endTurn 前意图对象不变
+    e.drain();
+    e.endTurn();
+    const evs = e.drain();
+    const ts = evs.findIndex(ev => ev.kind === 'turnStart' && ev.who === 'enemy');
+    const mi = evs.findIndex(ev => ev.kind === 'enemyMove' && ev.uid === bandit.uid);
+    expect(ts).toBeGreaterThanOrEqual(0);
+    expect(mi).toBeGreaterThan(ts);
+    // turnStart(enemy) 到 enemyMove 之间不应有针对盗贼的 intent 事件（旧行为会重掷并多发一条）
+    expect(evs.slice(ts, mi).some(ev => ev.kind === 'intent' && ev.uid === bandit.uid)).toBe(false);
+    // 执行的招式与受伤前展示的意图一致：multiattack ↔ slash
+    const move = evs[mi];
+    expect(move.kind === 'enemyMove' && move.moveId).toBe('slash');
+  });
 });

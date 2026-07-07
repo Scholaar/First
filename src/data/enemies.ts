@@ -6,6 +6,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   // ---------- normal ----------
   slime: {
     id: 'slime', name: '腐液史莱姆', maxHp: [28, 32], kind: 'normal',
+    reassessOnHpChange: true,   // 受伤后行动前重掷：低血分裂当回合生效
     nextMove: (self) => {
       // HP≤50% 且未分裂过 → 分裂（moveHistory 记 'split' 后不再触发）
       if (self.hp <= self.maxHp / 2 && !self.moveHistory.includes('split')) {
@@ -104,6 +105,7 @@ export const ENEMIES: Record<string, EnemyDef> = {
   // ---------- boss ----------
   abyssLord: {
     id: 'abyssLord', name: '深渊主宰', maxHp: [160, 160], kind: 'boss',
+    reassessOnHpChange: true,   // 受伤后行动前重掷：阶段切换当回合生效
     nextMove: (self, _rng, allies = []) => {
       if (self.phase === 0) { // 召唤期：触手拍击→召唤爪牙(爪牙<2，否则暗影凝聚)→触手拍击
         const cyc = ['tentacle', 'summonMinion', 'shadowGather'];

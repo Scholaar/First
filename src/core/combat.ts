@@ -419,9 +419,10 @@ export class CombatEngine {
         enemy.block = 0;
         this.emit({ kind: 'block', target: enemy.uid, amount: 0, total: 0 });
       }
-      // 掷定意图后 HP 有变（本回合挨打）→ 行动前重新决策：史莱姆分裂 / Boss 阶段切换即时生效
+      // 掷定意图后 HP 有变（本回合挨打）且敌人声明 reassessOnHpChange → 行动前重新决策：
+      // 史莱姆分裂 / Boss 阶段切换即时生效；随机 AI 敌人不重掷，显示意图必须兑现
       const rec = this.moves.get(enemy.uid);
-      if (rec && rec.hp !== enemy.hp) this.rollIntent(enemy);
+      if (rec && rec.hp !== enemy.hp && this.enemyDefs[enemy.defId]?.reassessOnHpChange) this.rollIntent(enemy);
       const move = this.moves.get(enemy.uid)?.move;
       if (move) {
         this.emit({ kind: 'enemyMove', uid: enemy.uid, moveId: move.id });
