@@ -25,6 +25,8 @@ export class CombatEngine {
   // 已掷定的招式 + 掷定时的 HP（行动前 HP 有变则重新决策）
   private moves = new Map<number, { move: EnemyMove; hp: number }>();
   private relics: string[];
+  // 蛇毒指环：本场战斗第一张攻击牌附加的中毒层数（start() 时按遗物聚合，触发后清零）
+  private firstAttackPoison = 0;
 
   constructor(
     private init: CombatPlayerInit,
@@ -51,6 +53,13 @@ export class CombatEngine {
     });
     for (const e of this.enemies) this.enemyDefs[e.defId]?.onSpawn?.(this.makeEnemyCtx(e));
     for (const e of this.enemies) this.rollIntent(e);
+    // 声明式遗物数值：能量上限加成 / 首张攻击牌附毒 flag（在首回合开始前生效）
+    for (const rid of this.relics) {
+      const def = this.relicDefs[rid];
+      if (!def) continue;
+      if (def.maxEnergyBonus) this.player.maxEnergy += def.maxEnergyBonus;
+      if (def.firstAttackPoison) this.firstAttackPoison += def.firstAttackPoison;
+    }
     for (const rid of this.relics) this.relicDefs[rid]?.onCombatStart?.(this.makeCtx());
     this.startPlayerTurn();
   }
@@ -88,6 +97,17 @@ export class CombatEngine {
     this.hand = this.hand.filter(c => c.uid !== uid);
     this.emit({ kind: 'playCard', card, targetUid });
     def.play(this.makeCtx(targetUid, card));
+    // 蛇毒指环：本场战斗第一张攻击牌附加中毒（单体攻击→打出目标；群体攻击→所有存活敌人）
+    if (def.type === 'attack' && this.firstAttackPoison > 0) {
+      const n = this.firstAttackPoison;
+      this.firstAttackPoison = 0;
+      if (def.target === 'allEnemies') {
+        for (const e of this.enemies) if (e.hp > 0) this.addStatus(e, e.uid, 'poison', n);
+      } else {
+        const t = this.enemies.find(e => e.uid === targetUid);
+        if (t && t.hp > 0) this.addStatus(t, t.uid, 'poison', n);
+      }
+    }
     if (def.type === 'power') {
       // 能力牌：打出后直接移除，不进任何牌堆
     } else if (def.exhaust && !(card.upgraded && def.noExhaustWhenUpgraded)) {
@@ -203,9 +223,18 @@ export class CombatEngine {
     const demon = this.player.statuses.demonForm ?? 0;
     if (demon > 0) this.addStatus(this.player, 'player', 'strength', demon);
     this.player.energy = this.player.maxEnergy;
+    // 灰烬纹章类：第1回合额外能量
+    if (this.turn === 1) {
+      for (const rid of this.relics) this.player.energy += this.relicDefs[rid]?.firstTurnEnergy ?? 0;
+    }
     this.emit({ kind: 'energy', value: this.player.energy });
     for (const rid of this.relics) this.relicDefs[rid]?.onTurnStart?.(this.makeCtx());
-    this.draw(5);
+    // 疾行之靴类：第1回合额外抽牌
+    let drawN = 5;
+    if (this.turn === 1) {
+      for (const rid of this.relics) drawN += this.relicDefs[rid]?.firstTurnExtraDraw ?? 0;
+    }
+    this.draw(drawN);
   }
 
   private draw(n: number): void {
@@ -293,6 +322,7 @@ export class CombatEngine {
         if (cur > 0) this.addStatus(this.player, 'player', st, cur);
       },
       playerStatus: (st) => this.player.statuses[st] ?? 0,
+      maxHpValue: () => this.player.maxHp,
       isDead: (uid) => {
         const e = this.enemies.find(x => x.uid === uid);
         return !e || e.hp <= 0;
@@ -339,6 +369,10 @@ export class CombatEngine {
   }
 
   private addStatus(who: Combatant, ref: 'player' | number, st: StatusId, amount: number): void {
+    // 泰坦之握：玩家获得正向力量时额外加成（仅玩家、仅正增量）
+    if (who === this.player && st === 'strength' && amount > 0) {
+      for (const rid of this.relics) amount += this.relicDefs[rid]?.strengthBonus ?? 0;
+    }
     who.statuses[st] = (who.statuses[st] ?? 0) + amount;
     this.emit({ kind: 'status', target: ref, status: st, amount, total: who.statuses[st]! });
   }

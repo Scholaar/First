@@ -39,6 +39,7 @@ export interface EffectCtx {
   upgradeRandomHand: () => void;                // 随机升级 1 张未升级手牌（战斗内）
   doubleStatus: (st: StatusId) => void;         // 玩家指定状态层数翻倍（limitBreak/entrench 类）
   playerStatus: (st: StatusId) => number;       // 玩家状态层数（heavyBlade 用）
+  maxHpValue: () => number;                     // 玩家最大生命值（治疗药水按百分比回复用）
   isDead: (uid: number) => boolean;             // 目标是否已死亡（feed 用）
   targetUid?: number;                           // 指向性卡的目标
 }
@@ -132,9 +133,16 @@ export interface RelicDef {
   onCombatStart?: (ctx: EffectCtx) => void;
   onTurnStart?: (ctx: EffectCtx) => void;
   onCombatEnd?: (run: RunLike) => void;
+  onPickup?: (run: RunLike) => void;  // 拾取时立即触发（黄金神像）
   shopDiscount?: number;   // 0.8 = 8折
   restBonus?: boolean;     // 篝火休息额外+10HP
   goldBonus?: number;      // 战斗奖励额外金币
+  // 声明式战斗数值：combat.ts 通用读取，避免在引擎里特判遗物 id
+  firstTurnEnergy?: number;    // 每场战斗第1回合额外能量（灰烬纹章）
+  firstTurnExtraDraw?: number; // 每场战斗第1回合额外抽牌（疾行之靴）
+  maxEnergyBonus?: number;     // 能量上限加成（能量核心）
+  strengthBonus?: number;      // 玩家获得正向力量时额外+N（泰坦之握）
+  firstAttackPoison?: number;  // 每场战斗第一张攻击牌附加中毒N（蛇毒指环）
 }
 
 // ---------- 药水 ----------
@@ -144,6 +152,7 @@ export interface PotionDef {
   desc: string;
   price: number;
   needsTarget: boolean;
+  usableOutside?: boolean;  // 战斗外也可使用（场景层直接调 run.heal 等）
   use: (ctx: EffectCtx) => void;
 }
 
