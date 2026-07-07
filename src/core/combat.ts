@@ -22,7 +22,8 @@ export class CombatEngine {
 
   private events: CombatEvent[] = [];
   private uidNext = 1000;
-  private moves = new Map<number, EnemyMove>();
+  // 已掷定的招式 + 掷定时的 HP（行动前 HP 有变则重新决策）
+  private moves = new Map<number, { move: EnemyMove; hp: number }>();
   private relics: string[];
 
   constructor(
@@ -48,9 +49,19 @@ export class CombatEngine {
       kind: 'combatStart',
       enemies: this.enemies.map(e => ({ uid: e.uid, defId: e.defId, hp: e.hp, maxHp: e.maxHp })),
     });
+    for (const e of this.enemies) this.enemyDefs[e.defId]?.onSpawn?.(this.makeEnemyCtx(e));
     for (const e of this.enemies) this.rollIntent(e);
     for (const rid of this.relics) this.relicDefs[rid]?.onCombatStart?.(this.makeCtx());
     this.startPlayerTurn();
+  }
+
+  // 意图伤害预览：基础值 + 敌人力量，×虚弱0.75 ×玩家易伤1.5，向下取整（多段攻击为单段值）
+  previewIntentDamage(enemy: EnemyState): number {
+    if (enemy.intent.dmg === undefined) return 0;
+    let amount = enemy.intent.dmg + (enemy.statuses.strength ?? 0);
+    if (enemy.statuses.weak) amount *= 0.75;
+    if (this.player.statuses.vulnerable) amount *= 1.5;
+    return Math.max(0, Math.floor(amount));
   }
 
   canPlay(uid: number): boolean {
@@ -154,15 +165,29 @@ export class CombatEngine {
     this.enemies.push(state);
     if (!initial) {
       this.emit({ kind: 'summon', uid: state.uid, defId, hp: state.hp, maxHp: state.maxHp });
+      def.onSpawn?.(this.makeEnemyCtx(state));
       this.rollIntent(state);
     }
     return state;
   }
 
+  private static readonly BOSS_PHASE_NAMES = ['深渊苏醒', '深渊震怒', '深渊狂暴'];
+
+  // Boss 阶段随 HP 单向推进：>66% 阶段0；>33% 阶段1；其余阶段2。提升时发 phase 事件
+  private updateBossPhase(enemy: EnemyState): void {
+    const phase = enemy.hp > enemy.maxHp * 0.66 ? 0 : enemy.hp > enemy.maxHp * 0.33 ? 1 : 2;
+    if (phase > enemy.phase) {
+      enemy.phase = phase;
+      this.emit({ kind: 'phase', uid: enemy.uid, phase, name: CombatEngine.BOSS_PHASE_NAMES[phase] });
+    }
+  }
+
   private rollIntent(enemy: EnemyState): void {
     const def = this.enemyDefs[enemy.defId];
-    const move = def.nextMove(enemy, this.rng);
-    this.moves.set(enemy.uid, move);
+    if (def.kind === 'boss') this.updateBossPhase(enemy);
+    const allies = this.enemies.filter(e => e.hp > 0 && e.uid !== enemy.uid);
+    const move = def.nextMove(enemy, this.rng, allies);
+    this.moves.set(enemy.uid, { move, hp: enemy.hp });
     enemy.intent = move.intent;
     this.emit({ kind: 'intent', uid: enemy.uid, intent: move.intent });
   }
@@ -394,7 +419,10 @@ export class CombatEngine {
         enemy.block = 0;
         this.emit({ kind: 'block', target: enemy.uid, amount: 0, total: 0 });
       }
-      const move = this.moves.get(enemy.uid);
+      // 掷定意图后 HP 有变（本回合挨打）→ 行动前重新决策：史莱姆分裂 / Boss 阶段切换即时生效
+      const rec = this.moves.get(enemy.uid);
+      if (rec && rec.hp !== enemy.hp) this.rollIntent(enemy);
+      const move = this.moves.get(enemy.uid)?.move;
       if (move) {
         this.emit({ kind: 'enemyMove', uid: enemy.uid, moveId: move.id });
         move.act(this.makeEnemyCtx(enemy));

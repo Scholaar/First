@@ -76,8 +76,10 @@ export interface EnemyDef {
   name: string;
   maxHp: [number, number];        // 随机区间
   kind: 'normal' | 'elite' | 'boss';
-  // 返回下一招（AI）。self 含 moveHistory/phase/hp 供决策
-  nextMove: (self: EnemyState, rng: RngLike) => EnemyMove;
+  // 返回下一招（AI）。self 含 moveHistory/phase/hp 供决策；allies = 场上其余存活敌人（Boss 召唤判定用）
+  nextMove: (self: EnemyState, rng: RngLike, allies?: EnemyState[]) => EnemyMove;
+  // 入场钩子（战斗开始或被召唤时调用；石像守卫开局荆棘用）
+  onSpawn?: (ctx: EnemyCtx) => void;
 }
 export interface EnemyCtx {
   self: EnemyState;
