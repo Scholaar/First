@@ -13,9 +13,12 @@ import { CARDS } from '../data/cards';
 import { RELICS } from '../data/relics';
 import { POTIONS } from '../data/potions';
 import type { CardType, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
+import { FxLayer } from '../fx/effects';
+import { showBanner } from '../fx/banner';
 
-// 开发用美术画廊，三页：
+// 开发用美术画廊，四页：
 //   1. 单位精灵（Task 10）  2. 卡框 + 合成卡  3. 全部图标 / 按钮 / 面板 / 背景缩略
+//   4. 特效试验场（Task 12：木桩 + 按键触发各特效 + 泄漏计数器）
 // ← → 键或屏幕按钮翻页。后续会被真实场景替换路由。
 
 interface Cell {
@@ -69,15 +72,20 @@ export class GalleryScene extends Scene {
   private pages: Container[] = [];
   private page = 0;
   private pageLabel!: Text;
+  private fx!: FxLayer;
+  private fxCounter!: Text;
+  private floatKindIdx = 0;
+  private bannerIdx = 0;
   private onKey = (e: KeyboardEvent): void => {
     if (e.key === 'ArrowLeft') this.flip(-1);
     else if (e.key === 'ArrowRight') this.flip(1);
+    else if (this.page === 3) this.triggerFx(e.key);
   };
 
   onEnter(): void {
     this.addChild(new Graphics().rect(0, 0, VW, VH).fill(PAL.bgDark));
 
-    this.pages = [this.buildUnitsPage(), this.buildCardsPage(), this.buildIconsPage()];
+    this.pages = [this.buildUnitsPage(), this.buildCardsPage(), this.buildIconsPage(), this.buildFxPage()];
     for (const pg of this.pages) this.addChild(pg);
 
     // —— 页脚翻页条 ——
@@ -106,7 +114,7 @@ export class GalleryScene extends Scene {
   private show(i: number): void {
     this.page = i;
     this.pages.forEach((pg, k) => (pg.visible = k === i));
-    const names = ['单位精灵', '卡框与合成卡', '图标与界面元素'];
+    const names = ['单位精灵', '卡框与合成卡', '图标与界面元素', '特效试验场'];
     this.pageLabel.text = `第 ${i + 1}/${this.pages.length} 页 · ${names[i]}（← → 翻页）`;
   }
 
@@ -352,5 +360,95 @@ export class GalleryScene extends Scene {
     pg.addChild(demo);
     this.caption(pg, '合成卡放大（收割）', 1360 + 102, 542, 15);
     return pg;
+  }
+
+  // ---------------------------------------------------------------- 页4：特效试验场（Task 12）
+  private static readonly FX_TARGET = { x: 800, y: 430 };
+
+  private buildFxPage(): Container {
+    const pg = new Container();
+    this.title(pg, '像素尖塔 · 特效试验场');
+
+    const { x, y } = GalleryScene.FX_TARGET;
+    // 木桩：史莱姆 + 地面线
+    const floor = new Graphics().rect(x - 90, y + 2, 180, 2).fill(PAL.stone2);
+    pg.addChild(floor);
+    const unit = enemySprites('slime');
+    const dummy = new Sprite(unit.idle);
+    dummy.anchor.set(0.5, 1);
+    dummy.scale.set(unit.scale);
+    dummy.position.set(x, y);
+    pg.addChild(dummy);
+
+    // 快捷键说明
+    const lines = [
+      '1 刀光    2 重击(hitStop)    3 火焰    4 毒云    5 魔法汇聚    6 护盾',
+      '7 能力升腾    8 死亡溶解    9 飘字(循环5种)    0 治疗    Q 金币    W 横幅(循环3种)',
+    ];
+    lines.forEach((s, i) => this.caption(pg, s, VW / 2, 90 + i * 30, 20, PAL.gold3));
+
+    // 泄漏计数器：FxLayer 子对象数（粒子容器算 1）+ 粒子数，每帧刷新
+    this.fxCounter = new Text({
+      text: '',
+      style: { fill: PAL.gray3, fontSize: 18, fontFamily: 'monospace' },
+    });
+    this.fxCounter.position.set(40, VH - 90);
+    pg.addChild(this.fxCounter);
+
+    // 特效层放在木桩之上
+    this.fx = new FxLayer(this.game.app);
+    pg.addChild(this.fx);
+    return pg;
+  }
+
+  private triggerFx(key: string): void {
+    const { x, y } = GalleryScene.FX_TARGET;
+    const cx = x, cy = y - 50;                      // 木桩身体中心
+    switch (key) {
+      case '1': void this.fx.slash(cx, cy); break;
+      case '2': void this.fx.slash(cx, cy, true); break;
+      case '3': void this.fx.fire(cx, cy); break;
+      case '4': void this.fx.poisonCloud(cx, cy); break;
+      case '5': void this.fx.magic(cx, cy); break;
+      case '6': void this.fx.shieldFlash(cx, cy); break;
+      case '7': void this.fx.powerSurge(cx, cy); break;
+      case '8': {
+        // 溶解一个临时史莱姆副本（保留主木桩）
+        const unit = enemySprites('slime');
+        const s = new Sprite(unit.idle);
+        s.anchor.set(0.5, 1);
+        s.scale.set(unit.scale);
+        s.position.set(x + 180, y);
+        this.pages[3].addChild(s);
+        void this.fx.dissolve(s);
+        break;
+      }
+      case '9': {
+        const kinds = ['damage', 'crit', 'block', 'heal', 'poison'] as const;
+        const texts = ['12', '25!', '+8', '+6', '3'];
+        const i = this.floatKindIdx++ % kinds.length;
+        void this.fx.floatText(cx, cy - 30, texts[i], kinds[i]);
+        break;
+      }
+      case '0': void this.fx.healGlow(cx, cy); break;
+      case 'q': case 'Q': void this.fx.coinBurst(cx, cy); break;
+      case 'w': case 'W': {
+        const styles = ['boss', 'turn', 'victory'] as const;
+        const texts = ['深渊主宰', '你的回合', '战斗胜利'];
+        const i = this.bannerIdx++ % styles.length;
+        void showBanner(this.pages[3], texts[i], styles[i]);
+        break;
+      }
+    }
+  }
+
+  override update(dt: number): void {
+    if (!this.fx) return;
+    this.fx.update(dt);
+    if (this.page === 3) {
+      // 基线为 1（内部 ParticleSystem 常驻）；触发 50 次后应回落到 1
+      this.fxCounter.text =
+        `FxLayer.children = ${this.fx.children.length}（基线 1）  粒子 = ${this.fx.children[0]?.children.length ?? 0}（基线 0）`;
+    }
   }
 }
