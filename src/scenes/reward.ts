@@ -34,6 +34,7 @@ export class RewardScene extends Scene {
   private relicCollected = false;
   private potionCollected = false;
   private goldCollected = false;
+  private continueBtn!: Container;
 
   constructor(game: Game) { super(game); }
 
@@ -58,7 +59,10 @@ export class RewardScene extends Scene {
     if (run.relics.includes('luckyCoin')) {
       this.goldAmount = Math.floor(this.goldAmount * 1.25);
     }
-    this.goldAmount = Math.max(0, this.goldAmount - this.goldStolen);
+    // 金币自动发放（goldStolen 已在 combat.ts syncRunState 中从钱包扣除，奖励金币不再扣除）
+    run.gold += this.goldAmount;
+    this.goldCollected = true;
+    run.save();
 
     // 卡牌（3选1）
     this.cardOptions = cardPool(rng, 3);
@@ -128,7 +132,7 @@ export class RewardScene extends Scene {
     title.position.set(VW / 2, VH / 2 - panelH / 2 + 40);
     this.addChild(title);
 
-    // ---- 金币 ----
+    // ---- 金币（自动领取） ----
     const goldY = VH / 2 - panelH / 2 + 90;
     const goldLabel = new Text({
       text: `金币 +${this.goldAmount}`,
@@ -136,18 +140,6 @@ export class RewardScene extends Scene {
     });
     goldLabel.position.set(VW / 2 - 200, goldY);
     this.addChild(goldLabel);
-    const goldBtn = this.makeButton(VW / 2 + 120, goldY, '领取', () => {
-      if (this.goldCollected) return;
-      this.goldCollected = true;
-      sfx('coin');
-      const run = this.game.run!;
-      run.gold += this.goldAmount;
-      run.save();
-      goldBtn.alpha = 0.4;
-      goldLabel.text = `金币 +${this.goldAmount} (已领取)`;
-      goldLabel.style.fill = PAL.gray3;
-    });
-    this.addChild(goldBtn);
 
     // ---- 卡牌 ----
     const cardY = goldY + 70;
@@ -202,6 +194,7 @@ export class RewardScene extends Scene {
         run.save();
         relBtn.alpha = 0.4;
         relLabel.style.fill = PAL.gray3;
+        this.checkContinue();
       });
       this.addChild(relBtn);
     }
@@ -231,13 +224,14 @@ export class RewardScene extends Scene {
           potBtn.alpha = 0.4;
           potLabel.style.fill = PAL.gray3;
         }
+        this.checkContinue();
       });
       this.addChild(potBtn);
     }
 
     // ---- 继续 ----
     const continueY = VH / 2 + panelH / 2 - 60;
-    const continueBtn = this.makeButton(VW / 2, continueY,
+    this.continueBtn = this.makeButton(VW / 2, continueY,
       this.kind === 'boss' ? '查看结算' : '返回地图', () => {
         if (this.kind === 'boss') {
           this.game.goto('gameover', { win: true });
@@ -245,8 +239,11 @@ export class RewardScene extends Scene {
           this.game.goto('map');
         }
       });
-    continueBtn.position.set(VW / 2 - 70, continueY);
-    this.addChild(continueBtn);
+    this.continueBtn.position.set(VW / 2 - 70, continueY);
+    this.continueBtn.alpha = 0.4;
+    this.continueBtn.eventMode = 'none';
+    this.addChild(this.continueBtn);
+    this.checkContinue(); // 如果是 normal 且 gold 已自动领取，检查是否可直接启用
   }
 
   private buildMiniCard(defId: string): Container {
@@ -299,15 +296,27 @@ export class RewardScene extends Scene {
     this.addChild(overlay);
     overlay.promise.then(async (selected) => {
       if (selected) {
-        this.cardPicked = true;
         sfx('upgrade');
         const run = this.game.run!;
         run.addCard(selected.defId);
         run.save();
       }
+      this.cardPicked = true;
+      this.checkContinue();
       this.removeChild(overlay);
       overlay.destroy({ children: true });
     });
+  }
+
+  private checkContinue(): void {
+    const allDone = this.goldCollected && this.cardPicked &&
+      (this.relicId === null || this.relicCollected) &&
+      (this.potionId === null || this.potionCollected);
+    if (allDone && this.continueBtn) {
+      this.continueBtn.alpha = 1;
+      this.continueBtn.eventMode = 'static';
+      this.continueBtn.cursor = 'pointer';
+    }
   }
 
   private makeButton(x: number, y: number, label: string, onClick: () => void): Container {

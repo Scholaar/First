@@ -21,6 +21,7 @@ export class EventScene extends Scene {
   private descIndex = 0;
   private descFull = '';
   private choiceCtrs: Container[] = [];
+  private rng!: RNG;
 
   constructor(game: Game) { super(game); }
 
@@ -28,7 +29,7 @@ export class EventScene extends Scene {
     const run = this.game.run;
     if (!run) { this.game.goto('menu'); return; }
 
-    const rng = new RNG(run.seed * 13 + run.floor);
+    this.rng = new RNG(run.seed * 13 + run.floor);
     // 已见过的事件不重复（临时字段）
     const seen = ((run as unknown) as { seenEvents?: string[] }).seenEvents ?? [];
     const pool = EVENTS.filter(e => !seen.includes(e.id));
@@ -38,7 +39,7 @@ export class EventScene extends Scene {
       this.game.goto('map');
       return;
     }
-    this.event = rng.pick(pool);
+    this.event = this.rng.pick(pool);
     // 标记已见
     if (!seen.includes(this.event.id)) {
       seen.push(this.event.id);
@@ -128,8 +129,7 @@ export class EventScene extends Scene {
 
     // Apply
     const run = this.game.run!;
-    const rng = new RNG(run.seed * 13 + run.floor);
-    choice.apply(run, rng);
+    choice.apply(run, this.rng);
     run.save();
 
     // If 'upgrade' result: show upgrade overlay

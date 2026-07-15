@@ -19,6 +19,7 @@ export class ShopScene extends Scene {
   private potionSlots: Array<{ id: string; price: number; sold: boolean }> = [];
   private removeServicePrice = 75;
   private discount = 1;
+  private slotViews: Array<{ container: Container; slot: { price: number; sold: boolean } }> = [];
 
   constructor(game: Game) { super(game); }
 
@@ -52,7 +53,7 @@ export class ShopScene extends Scene {
     const potionIds = rng.shuffle(potionPool).slice(0, 2);
     this.potionSlots = potionIds.map(id => ({
       id,
-      price: POTIONS[id]?.price ?? 50,
+      price: Math.floor((POTIONS[id]?.price ?? 50) * this.discount),
       sold: false,
     }));
 
@@ -158,12 +159,12 @@ export class ShopScene extends Scene {
     });
     removeLabel.position.set(VW / 2 - 230, removeY + 10);
     this.addChild(removeLabel);
-    const removeBtn = this.makeButton(VW / 2 + 80, removeY, '删卡', () => {
+    this.removeBtn = this.makeButton(VW / 2 + 80, removeY, '删卡', () => {
       if (run.gold < this.removeServicePrice) return;
       this.showRemoveOverlay();
     });
-    removeBtn.alpha = run.gold >= this.removeServicePrice ? 1 : 0.4;
-    this.addChild(removeBtn);
+    this.removeBtn.alpha = run.gold >= this.removeServicePrice ? 1 : 0.4;
+    this.addChild(this.removeBtn);
 
     // ---- 离开 ----
     const leaveBtn = this.makeButton(VW / 2 + 30, VH / 2 + 280, '离开商店', () => {
@@ -175,8 +176,28 @@ export class ShopScene extends Scene {
   }
 
   private goldText!: Text;
+  private removeBtn!: Container;
   private refreshGold(): void {
     if (this.goldText) this.goldText.text = `金币: ${this.game.run!.gold}`;
+    this.refreshSlots();
+  }
+
+  private refreshSlots(): void {
+    const gold = this.game.run!.gold;
+    for (const sv of this.slotViews) {
+      if (sv.slot.sold) continue;
+      if (gold >= sv.slot.price) {
+        sv.container.alpha = 1;
+        sv.container.eventMode = 'static';
+        sv.container.cursor = 'pointer';
+      } else {
+        sv.container.alpha = 0.5;
+        sv.container.eventMode = 'none';
+      }
+    }
+    if (this.removeBtn) {
+      this.removeBtn.alpha = gold >= this.removeServicePrice ? 1 : 0.4;
+    }
   }
 
   private sectionLabel(text: string, x: number, y: number): Text {
@@ -236,6 +257,7 @@ export class ShopScene extends Scene {
       ctr.eventMode = 'static';
       ctr.cursor = 'pointer';
       ctr.on('pointertap', () => {
+        if (this.game.run!.gold < slot.price) return;
         slot.sold = true;
         const run = this.game.run!;
         run.gold -= slot.price;
@@ -260,6 +282,7 @@ export class ShopScene extends Scene {
       ctr.alpha = 0.5;
     }
 
+    this.slotViews.push({ container: ctr, slot });
     this.addChild(ctr);
   }
 
@@ -310,6 +333,7 @@ export class ShopScene extends Scene {
       ctr.eventMode = 'static';
       ctr.cursor = 'pointer';
       ctr.on('pointertap', () => {
+        if (this.game.run!.gold < slot.price) return;
         slot.sold = true;
         const run = this.game.run!;
         run.gold -= slot.price;
@@ -333,6 +357,7 @@ export class ShopScene extends Scene {
       ctr.alpha = 0.5;
     }
 
+    this.slotViews.push({ container: ctr, slot });
     this.addChild(ctr);
   }
 
@@ -375,6 +400,7 @@ export class ShopScene extends Scene {
       ctr.eventMode = 'static';
       ctr.cursor = 'pointer';
       ctr.on('pointertap', () => {
+        if (this.game.run!.gold < slot.price) return;
         slot.sold = true;
         const run = this.game.run!;
         const ok = run.addPotion(slot.id);
@@ -399,6 +425,7 @@ export class ShopScene extends Scene {
       ctr.alpha = 0.5;
     }
 
+    this.slotViews.push({ container: ctr, slot });
     this.addChild(ctr);
   }
 
