@@ -467,10 +467,13 @@ export class MapScene extends Scene {
         this.showTreasureReward(node.id);
         break;
       case 'rest':
+        this.game.goto('rest');
+        break;
       case 'shop':
+        this.game.goto('shop');
+        break;
       case 'event':
-        // TODO(Task 15)：对应场景就绪后改为 goto('rest') / goto('shop') / goto('event')
-        this.game.goto('gallery');
+        this.game.goto('event');
         break;
     }
   }

@@ -1025,16 +1025,14 @@ export class CombatScene extends Scene {
           this.syncRunState();
           this.game.run?.save();
           await showBanner(this, '战斗胜利！', 'victory');
-          // TODO(Task 15)：奖励场景就绪后改为 goto('reward', { kind, goldStolen })
-          this.game.goto('map');
+          this.game.goto('reward', { kind: this.kind, goldStolen: this.engine.goldStolen });
           return;
         }
         case 'lose': {
           this.syncRunState();
           sfx('lose');
           await wait(0.6);
-          // TODO(Task 15)：gameover 场景就绪后改为 goto('gameover', { win: false })
-          this.game.goto('menu');
+          this.game.goto('gameover', { win: false });
           return;
         }
       }
