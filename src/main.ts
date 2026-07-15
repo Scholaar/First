@@ -25,5 +25,5 @@ game.register('gameover', g => new GameOverScene(g));
 // 入口：主菜单
 game.goto('menu');
 
-// 开发调试句柄（供浏览器控制台/自动化检查用）
-(globalThis as { __game?: unknown }).__game = { app, root, game };
+// 开发调试句柄（生产构建时移除）
+if (import.meta.env.DEV) (globalThis as { __game?: unknown }).__game = { app, root, game };
