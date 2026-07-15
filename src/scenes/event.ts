@@ -31,11 +31,11 @@ export class EventScene extends Scene {
 
     this.rng = new RNG(run.seed * 13 + run.floor);
     // 已见过的事件不重复（临时字段）
-    const seen = ((run as unknown) as { seenEvents?: string[] }).seenEvents ?? [];
+    const seen = run.seenEvents ?? [];
     const pool = EVENTS.filter(e => !seen.includes(e.id));
     if (pool.length === 0) {
       // 全部见过，重置
-      (run as any).seenEvents = [];
+      run.seenEvents = [];
       this.game.goto('map');
       return;
     }
@@ -43,7 +43,7 @@ export class EventScene extends Scene {
     // 标记已见
     if (!seen.includes(this.event.id)) {
       seen.push(this.event.id);
-      ((run as unknown) as { seenEvents?: string[] }).seenEvents = seen;
+    run.seenEvents = seen;
     }
 
     this.buildUi();

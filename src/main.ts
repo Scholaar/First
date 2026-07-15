@@ -12,7 +12,7 @@ import { GameOverScene } from './scenes/gameover';
 
 const { app, root } = await initApp();
 const game = createGame(app, root);
-game.register('gallery', g => new GalleryScene(g));
+if (import.meta.env.DEV) game.register('gallery', g => new GalleryScene(g));
 game.register('combat', g => new CombatScene(g));
 game.register('menu', g => new MenuScene(g));
 game.register('map', g => new MapScene(g));

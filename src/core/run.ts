@@ -20,6 +20,8 @@ export class RunState implements RunLike {
   currentNode = -1;   // -1 = 尚未出发（可选第0行任意节点）
   seed = 0;
   floor = 0;          // 当前层数（显示用），moveTo 后 = row + 1
+  seenEvents?: string[];       // 已触发事件 id（防重复），序列化随 JSON 持久
+  phoenixUsed?: boolean;       // 本局是否已使用凤凰羽复活，序列化随 JSON 持久
   // 全局卡 uid 计数器；随 JSON 一起序列化，读档后继续自增不重复
   private uidCounter = 0;
 

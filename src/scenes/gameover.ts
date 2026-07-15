@@ -28,10 +28,10 @@ export class GameOverScene extends Scene {
 
     // Phoenix Feather 复活检测
     if (!this.win && run.relics.includes('phoenixFeather')) {
-      const used = (run as unknown as { phoenixUsed?: boolean }).phoenixUsed;
+      const used = run.phoenixUsed;
       if (!used) {
         // 复活！
-        (run as any).phoenixUsed = true;
+        run.phoenixUsed = true;
         const healAmount = Math.floor(run.maxHp * 0.3);
         run.hp = healAmount;
         // 移除 phoenixFeather

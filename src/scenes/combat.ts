@@ -387,8 +387,8 @@ export class CombatScene extends Scene {
 
     this.buildUi();
     this.refreshAll();
-    // 开发调试句柄（自动化测试用）
-    (globalThis as { __combat?: unknown }).__combat = this;
+    // 开发调试句柄（生产构建时移除）
+    if (import.meta.env.DEV) (globalThis as { __combat?: unknown }).__combat = this;
 
     // 全屏拖拽/选目标事件
     this.eventMode = 'static';
@@ -1023,7 +1023,13 @@ export class CombatScene extends Scene {
           break;
         case 'win': {
           this.syncRunState();
-          this.game.run?.save();
+          // 触发 onCombatEnd 遗物钩子（如 healingCharm 战后回血）
+          const run = this.game.run;
+          if (run) {
+            const { RELICS } = await import('../data/relics');
+            for (const rid of run.relics) RELICS[rid]?.onCombatEnd?.(run);
+          }
+          run?.save();
           await showBanner(this, '战斗胜利！', 'victory');
           this.game.goto('reward', { kind: this.kind, goldStolen: this.engine.goldStolen });
           return;
