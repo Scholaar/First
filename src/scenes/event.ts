@@ -73,7 +73,7 @@ export class EventScene extends Scene {
     const illusSpr = new Sprite(sceneIllus.texture());
     illusSpr.scale.set(3);
     illusSpr.anchor.set(0.5);
-    illusSpr.position.set(VW / 2, VH / 2 - 170);
+    illusSpr.position.set(VW / 2, VH / 2 - 95);
     // 加装饰边框
     const border = new Graphics();
     border.rect(illusSpr.x - 160 * 3 / 2 - 4, illusSpr.y - 90 * 3 / 2 - 4, 160 * 3 + 8, 90 * 3 + 8)
@@ -84,9 +84,9 @@ export class EventScene extends Scene {
     // 描述（打字机效果）
     this.descText = new Text({
       text: '',
-      style: { fontSize: 17, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, wordWrapWidth: 620, lineHeight: 22 },
+      style: { fontSize: 17, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: 620, lineHeight: 22 },
     });
-    this.descText.position.set(VW / 2 - 320, VH / 2 - 60);
+    this.descText.position.set(VW / 2 - 320, VH / 2 + 60);
     this.descFull = this.event.desc;
     this.descIndex = 0;
     this.descTimer = 0;
@@ -95,7 +95,7 @@ export class EventScene extends Scene {
     // 结果文本
     this.resultText = new Text({
       text: '',
-      style: { fontSize: 16, fontFamily: 'sans-serif', fill: PAL.gray3, wordWrap: true, wordWrapWidth: 620, lineHeight: 20 },
+      style: { fontSize: 16, fontFamily: 'sans-serif', fill: PAL.gray3, wordWrap: true, breakWords: true, wordWrapWidth: 620, lineHeight: 20 },
     });
     this.resultText.position.set(VW / 2 - 320, VH / 2 + 140);
     this.resultText.visible = false;
@@ -106,7 +106,7 @@ export class EventScene extends Scene {
   }
 
   private buildChoices(): void {
-    const startY = VH / 2 + 60;
+    const startY = VH / 2 + 145;
     this.event.choices.forEach((choice, i) => {
       const btn = this.makeChoiceButton(VW / 2, startY + i * 45, choice, () => this.onChoice(choice, i));
       this.choiceCtrs.push(btn);
@@ -170,7 +170,7 @@ export class EventScene extends Scene {
     bg.anchor.set(0.5);
     const text = new Text({
       text: choice.text,
-      style: { fontSize: 15, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, wordWrapWidth: 520 },
+      style: { fontSize: 15, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: 520 },
     });
     text.anchor.set(0.5);
     ctr.addChild(bg, text);

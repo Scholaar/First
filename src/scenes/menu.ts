@@ -8,6 +8,37 @@ import { ParticleSystem } from '../engine/particles';
 import { sfx, setMuted, isMuted } from '../engine/audio';
 import { RunState } from '../core/run';
 
+const DEBUG_MODE_KEY = 'pixelspire_debug_mode';
+const DEBUG_VALUE = 9999;
+
+function loadDebugMode(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(DEBUG_MODE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+let debugModeEnabled = loadDebugMode();
+
+function setDebugMode(enabled: boolean): void {
+  debugModeEnabled = enabled;
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(DEBUG_MODE_KEY, String(enabled));
+  } catch {
+    // Storage may be unavailable in privacy/sandboxed environments.
+  }
+}
+
+function applyDebugStats(run: RunState): void {
+  if (!debugModeEnabled) return;
+  run.maxHp = DEBUG_VALUE;
+  run.hp = DEBUG_VALUE;
+  run.gold = DEBUG_VALUE;
+}
+
 /** 主菜单场景：标题闪耀、主角呼吸、浮尘粒子、按钮。 */
 export class MenuScene extends Scene {
   private t = 0;
@@ -61,6 +92,7 @@ export class MenuScene extends Scene {
     this.makeBtn(VW / 2, 660, '新的征程', () => {
       sfx('click');
       this.game.run = RunState.newRun();
+      applyDebugStats(this.game.run);
       this.game.run.save();
       this.game.goto('map');
     });
@@ -70,6 +102,8 @@ export class MenuScene extends Scene {
       this.makeBtn(VW / 2, 740, '继续冒险', () => {
         sfx('click');
         this.game.run = saved;
+        applyDebugStats(this.game.run);
+        this.game.run.save();
         this.game.goto('map');
       });
     }
@@ -99,6 +133,67 @@ export class MenuScene extends Scene {
       this.muteText.text = isMuted() ? '静音: 关' : '静音: 开';
     });
     this.addChild(muteCtr);
+
+    this.buildDebugToggle();
+  }
+
+  private buildDebugToggle(): void {
+    const ctr = new Container();
+    ctr.position.set(VW - 150, 70);
+
+    const label = new Text({
+      text: '调试模式',
+      style: {
+        fontSize: 22,
+        fontFamily: 'sans-serif',
+        fontWeight: 'bold',
+        fill: PAL.silver,
+        stroke: { color: PAL.black, width: 3 },
+      },
+    });
+    label.anchor.set(1, 0.5);
+    label.position.set(-60, 0);
+
+    const track = new Graphics();
+    const knob = new Graphics();
+    const stateText = new Text({
+      text: '',
+      style: {
+        fontSize: 18,
+        fontFamily: 'sans-serif',
+        fontWeight: 'bold',
+        fill: PAL.gray3,
+        stroke: { color: PAL.black, width: 2 },
+      },
+    });
+    stateText.anchor.set(0, 0.5);
+    stateText.position.set(58, 0);
+
+    const render = (): void => {
+      const activeColor = debugModeEnabled ? PAL.green1 : PAL.gray1;
+      const borderColor = debugModeEnabled ? PAL.green3 : PAL.gray3;
+      track.clear()
+        .rect(-46, -16, 92, 32)
+        .fill(activeColor)
+        .stroke({ width: 3, color: borderColor });
+      knob.clear()
+        .rect(debugModeEnabled ? 18 : -40, -11, 22, 22)
+        .fill(debugModeEnabled ? PAL.green3 : PAL.silver)
+        .stroke({ width: 2, color: PAL.black });
+      stateText.text = debugModeEnabled ? '开' : '关';
+      stateText.style.fill = debugModeEnabled ? PAL.green3 : PAL.gray3;
+    };
+
+    ctr.addChild(label, track, knob, stateText);
+    ctr.eventMode = 'static';
+    ctr.cursor = 'pointer';
+    ctr.on('pointertap', () => {
+      setDebugMode(!debugModeEnabled);
+      sfx('click');
+      render();
+    });
+    render();
+    this.addChild(ctr);
   }
 
   /** 创建一个石质按钮容器，含常态/按下态纹理与文字 */

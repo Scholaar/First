@@ -8,6 +8,9 @@ import type { CardInstance } from '../core/types';
 import { tween, tweenAsync } from '../engine/tween';
 import { sfx } from '../engine/audio';
 
+const CARD_BASE_SCALE = 1.2;
+const CARD_SELECTED_SCALE = CARD_BASE_SCALE * 1.15;
+
 // 公共选卡弹窗组件：用于奖励三选一、篝火升级、商店删卡、事件升级。
 // mode: 'pick' = 单选并确认（返回所选 CardInstance）; 'upgrade' = 升级预览（显示升级前后对比）;
 //        'remove' = 删卡模式（选中高亮红框）.
@@ -63,8 +66,8 @@ export class CardPickOverlay extends Container {
     // Panel
     const cols = Math.min(opts.cards.length, 4);
     const rows = Math.ceil(opts.cards.length / cols);
-    const cardW = (FRAME_W + 20) * 1.2;
-    const cardH = (this.mode === 'upgrade' ? FRAME_H * 2 + 20 : FRAME_H) * 1.2;
+    const cardW = (FRAME_W + 20) * CARD_BASE_SCALE;
+    const cardH = (this.mode === 'upgrade' ? FRAME_H * 2 + 20 : FRAME_H) * CARD_BASE_SCALE;
     const panelW = Math.max(400, cols * cardW + 60);
     const panelH = 80 + rows * cardH + 100;
     const panel = new Sprite(pixelPanel(panelW, panelH));
@@ -83,7 +86,9 @@ export class CardPickOverlay extends Container {
 
     // Card grid
     const startX = VW / 2 - (cols * cardW) / 2 + cardW / 2;
-    const startY = VH / 2 - panelH / 2 + 70;
+    // startY is the card center; keep the full card below the title.
+    const cardTop = VH / 2 - panelH / 2 + 70;
+    const startY = cardTop + cardH / 2;
     opts.cards.forEach((c, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
@@ -130,11 +135,11 @@ export class CardPickOverlay extends Container {
     this.confirmBtn.alpha = 0.5; // 未选择时淡显
     this.addChild(this.confirmBtn);
 
-    // Skip button
+    // Cancel button
     if (opts.allowSkip || this.mode === 'pick') {
       this.skipBtn = this.makeButton(
         VW / 2 + 100, VH / 2 + panelH / 2 - 60,
-        opts.skipLabel ?? '跳过',
+        opts.skipLabel ?? '取消',
         () => {
           sfx('click');
           this.resolve(null);
@@ -150,7 +155,7 @@ export class CardPickOverlay extends Container {
     // Unhighlight previous
     if (this.selectedIdx >= 0 && this.selectedIdx < this.cardViews.length) {
       const prev = this.cardViews[this.selectedIdx];
-      tween(prev.scale, { x: 1, y: 1 }, 0.1);
+      tween(prev.scale, { x: CARD_BASE_SCALE, y: CARD_BASE_SCALE }, 0.1);
       // remove scale highlights
       for (let i = 0; i < prev.children.length; i++) {
         const ch = prev.children[i] as Sprite;
@@ -160,7 +165,7 @@ export class CardPickOverlay extends Container {
     // Highlight new
     this.selectedIdx = idx;
     const cur = this.cardViews[idx];
-    tween(cur.scale, { x: 1.15, y: 1.15 }, 0.1, { ease: 'backOut' });
+    tween(cur.scale, { x: CARD_SELECTED_SCALE, y: CARD_SELECTED_SCALE }, 0.1, { ease: 'backOut' });
     if (this.mode === 'remove') {
       // Red tint for remove mode
       for (let i = 0; i < cur.children.length; i++) {
@@ -180,8 +185,7 @@ export class CardPickOverlay extends Container {
   ): Container {
     const ctr = new Container();
     ctr.position.set(x, y);
-    const s = 1.2;
-    ctr.scale.set(s);
+    ctr.scale.set(CARD_BASE_SCALE);
 
     const def = CARDS[c.defId];
     if (!def) return ctr;
@@ -217,18 +221,46 @@ export class CardPickOverlay extends Container {
     costText.position.set(COST_GEM.cx - FRAME_W / 2, COST_GEM.cy - FRAME_H / 2);
     ctr.addChild(costText);
 
-    // 描述（精简——只显示卡名 + 稀有度标签）
-    const rarityLabel = new Text({
-      text: def.rarity === 'rare' ? '稀有' : def.rarity === 'uncommon' ? '罕见' : '普通',
+    // Show the card effect with values for the current upgrade state.
+    const valueIndex = c.upgraded ? 1 : 0;
+    const description = def.desc.replace(/\{(\w+)\}/g, (_match, key: string) => String(def.v[key]?.[valueIndex] ?? '?'));
+    const descText = new Text({
+      text: description,
       style: {
-        fontSize: 11,
+        fontSize: 10,
         fontFamily: 'sans-serif',
-        fill: def.rarity === 'rare' ? PAL.gold3 : def.rarity === 'uncommon' ? PAL.silver : PAL.white,
+        fill: PAL.white,
+        wordWrap: true,
+        breakWords: true,
+        wordWrapWidth: DESC_AREA.w - 6,
+        lineHeight: 12,
+        align: 'center',
       },
     });
+    descText.anchor.set(0.5);
+    descText.position.set(0, DESC_AREA.y + DESC_AREA.h / 2 - FRAME_H / 2);
+    ctr.addChild(descText);
+
+    // Move rarity into a compact badge at the top-right of the illustration.
+    const rarityText = def.rarity === 'rare' ? '稀有'
+      : def.rarity === 'uncommon' ? '罕见'
+        : def.rarity === 'starter' ? '初始' : '普通';
+    const rarityColor = def.rarity === 'rare' ? PAL.gold3
+      : def.rarity === 'uncommon' ? PAL.silver
+        : def.rarity === 'starter' ? PAL.gray3 : PAL.white;
+    const rarityBadge = new Container();
+    const rarityBg = new Graphics()
+      .rect(-18, -7, 36, 14)
+      .fill({ color: PAL.bgDark, alpha: 0.9 })
+      .stroke({ width: 1, color: rarityColor });
+    const rarityLabel = new Text({
+      text: rarityText,
+      style: { fontSize: 8, fontFamily: 'sans-serif', fontWeight: 'bold', fill: rarityColor },
+    });
     rarityLabel.anchor.set(0.5);
-    rarityLabel.position.set(0, DESC_AREA.y + 20 - FRAME_H / 2);
-    ctr.addChild(rarityLabel);
+    rarityBadge.addChild(rarityBg, rarityLabel);
+    rarityBadge.position.set(FRAME_W / 2 - 27, ILLUS_WINDOW.y + 9 - FRAME_H / 2);
+    ctr.addChild(rarityBadge);
 
     // 升级前后差异显示
     if (this.mode === 'upgrade' && !isPreview) {
@@ -247,7 +279,7 @@ export class CardPickOverlay extends Container {
           style: { fontSize: 10, fontFamily: 'sans-serif', fill: PAL.green3 },
         });
         diffText.anchor.set(0.5);
-        diffText.position.set(0, DESC_AREA.y + 44 - FRAME_H / 2);
+        diffText.position.set(0, FRAME_H / 2 + 14);
         ctr.addChild(diffText);
       }
     }

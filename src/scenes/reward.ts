@@ -35,6 +35,7 @@ export class RewardScene extends Scene {
   private potionCollected = false;
   private goldCollected = false;
   private continueBtn!: Container;
+  private pickBtn!: Container;
 
   constructor(game: Game) { super(game); }
 
@@ -151,7 +152,8 @@ export class RewardScene extends Scene {
     this.addChild(cardLabel);
 
     // 小型卡预览行
-    const cardRowY = cardY + 50;
+    // Mini cards are centered on cardRowY; reserve enough space for their half-height so they do not cover the label or button.
+    const cardRowY = cardY + 110;
     this.cardOptions.forEach((defId, i) => {
       const c = this.buildMiniCard(defId);
       c.position.set(VW / 2 - 160 + i * 130, cardRowY);
@@ -165,11 +167,11 @@ export class RewardScene extends Scene {
       this.addChild(c);
     });
 
-    const pickBtn = this.makeButton(VW / 2 + 150, cardY, '选卡', () => {
+    this.pickBtn = this.makeButton(VW / 2 + 150, cardY, '选卡', () => {
       if (this.cardPicked) return;
       this.showCardPickOverlay(null, -1);
     });
-    this.addChild(pickBtn);
+    this.addChild(this.pickBtn);
 
     // ---- 遗物 (elite only) ----
     if (this.relicId) {
@@ -290,7 +292,7 @@ export class RewardScene extends Scene {
       mode: 'pick',
       title: '选择一张卡牌加入卡组',
       allowSkip: true,
-      skipLabel: '跳过',
+      skipLabel: '取消',
     });
 
     this.addChild(overlay);
@@ -300,19 +302,22 @@ export class RewardScene extends Scene {
         const run = this.game.run!;
         run.addCard(selected.defId);
         run.save();
+        this.cardPicked = true;
+        this.pickBtn.visible = false;
+        this.pickBtn.eventMode = 'none';
+        this.checkContinue();
       }
-      this.cardPicked = true;
-      this.checkContinue();
       this.removeChild(overlay);
       overlay.destroy({ children: true });
     });
   }
 
   private checkContinue(): void {
-    const allDone = this.goldCollected && this.cardPicked &&
+    // Card rewards are optional: leaving the scene without choosing one is equivalent to skipping it.
+    const requiredRewardsCollected = this.goldCollected &&
       (this.relicId === null || this.relicCollected) &&
       (this.potionId === null || this.potionCollected);
-    if (allDone && this.continueBtn) {
+    if (requiredRewardsCollected && this.continueBtn) {
       this.continueBtn.alpha = 1;
       this.continueBtn.eventMode = 'static';
       this.continueBtn.cursor = 'pointer';

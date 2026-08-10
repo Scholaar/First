@@ -1,8 +1,8 @@
-import { Container, Graphics, Sprite, Text } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Scene, type Game } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { pixelButton, pixelPanel, relicIcon, potionIcon, cardFrame, ILLUS_WINDOW, NAME_BAR, FRAME_W, FRAME_H, COST_GEM } from '../art/uiArt';
+import { pixelButton, pixelPanel, relicIcon, potionIcon, cardFrame, ILLUS_WINDOW, NAME_BAR, DESC_AREA, FRAME_W, FRAME_H, COST_GEM } from '../art/uiArt';
 import { cardIllustration } from '../art/cardArt';
 import { CARDS, cardPool } from '../data/cards';
 import { RELICS } from '../data/relics';
@@ -11,6 +11,7 @@ import { RNG } from '../core/rng';
 import { sfx } from '../engine/audio';
 import { PixelCanvas } from '../art/pixel';
 import { CardPickOverlay } from './cardPickOverlay';
+import type { CardDef, PotionDef } from '../core/types';
 
 // 商店场景：商人 + 5卡/2遗物/2药水/删卡服务
 export class ShopScene extends Scene {
@@ -20,6 +21,9 @@ export class ShopScene extends Scene {
   private removeServicePrice = 75;
   private discount = 1;
   private slotViews: Array<{ container: Container; slot: { price: number; sold: boolean } }> = [];
+  private potionTooltip!: Container;
+  private potionTooltipBg!: Graphics;
+  private potionTooltipText!: Text;
 
   constructor(game: Game) { super(game); }
 
@@ -65,6 +69,7 @@ export class ShopScene extends Scene {
   private buildUi(): void {
     const run = this.game.run!;
     const gold = run.gold;
+    this.slotViews = [];
 
     // Background
     const bg = new Graphics().rect(0, 0, VW, VH).fill({ color: PAL.bgMid, alpha: 1 });
@@ -109,9 +114,14 @@ export class ShopScene extends Scene {
     this.addChild(counter);
 
     // Panel
-    const panel = new Sprite(pixelPanel(680, 600));
+    const panelX = VW / 2 + 30;
+    const panelY = VH / 2 - 10;
+    const panelW = 720;
+    const panelH = 660;
+    const panelLeft = panelX - panelW / 2;
+    const panel = new Sprite(pixelPanel(panelW, panelH));
     panel.anchor.set(0.5);
-    panel.position.set(VW / 2 + 30, VH / 2 - 10);
+    panel.position.set(panelX, panelY);
     this.addChild(panel);
 
     // 标题
@@ -120,46 +130,47 @@ export class ShopScene extends Scene {
       style: { fontSize: 32, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3, stroke: { color: PAL.black, width: 4 } },
     });
     title.anchor.set(0.5);
-    title.position.set(VW / 2 + 30, VH / 2 - 300);
+    title.position.set(panelX, panelY - panelH / 2 + 35);
     this.addChild(title);
 
     // ---- 卡牌行 ----
-    const cardStartY = VH / 2 - 240;
-    this.addChild(this.sectionLabel('卡牌', VW / 2 - 280, cardStartY - 30));
+    const cardStartY = panelY - panelH / 2 + 135;
+    this.addChild(this.sectionLabel('卡牌', panelLeft + 30, cardStartY - 60));
     this.cardSlots.forEach((slot, i) => {
-      const cx = VW / 2 - 230 + i * 110;
+      const cx = panelX - 250 + i * 125;
       const cy = cardStartY;
-      this.buildCardSlot(cx, cy, slot, gold, () => this.refreshGold());
+      this.buildCardSlot(cx, cy, slot, gold, () => this.rebuildUi());
     });
 
     // ---- 遗物行 ----
-    const relicStartY = cardStartY + 160;
-    this.addChild(this.sectionLabel('遗物', VW / 2 - 280, relicStartY - 30));
+    const relicStartY = cardStartY + 115;
+    this.addChild(this.sectionLabel('遗物', panelLeft + 30, relicStartY - 30));
     this.relicSlots.forEach((slot, i) => {
-      const cx = VW / 2 - 120 + i * 160;
+      const cx = panelX - 150 + i * 300;
       const cy = relicStartY + 20;
       this.buildRelicSlot(cx, cy, slot, gold, () => this.refreshGold());
     });
 
     // ---- 药水行 ----
-    const potionStartY = relicStartY + 110;
-    this.addChild(this.sectionLabel('药水', VW / 2 - 280, potionStartY - 30));
+    const potionStartY = relicStartY + 155;
+    this.addChild(this.sectionLabel('药水', panelLeft + 30, potionStartY - 30));
     this.potionSlots.forEach((slot, i) => {
-      const cx = VW / 2 - 120 + i * 160;
+      const cx = panelX - 150 + i * 300;
       const cy = potionStartY + 20;
       this.buildPotionSlot(cx, cy, slot, gold, () => this.refreshGold());
     });
 
     // ---- 删卡服务 ----
-    const removeY = potionStartY + 110;
-    this.addChild(this.sectionLabel('服务', VW / 2 - 280, removeY - 30));
+    const removeY = potionStartY + 125;
+    this.addChild(this.sectionLabel('服务', panelLeft + 30, removeY - 30));
     const removeLabel = new Text({
       text: `删卡 ${this.removeServicePrice} 金`,
       style: { fontSize: 20, fontFamily: 'sans-serif', fontWeight: 'bold', fill: gold >= this.removeServicePrice ? PAL.red2 : PAL.gray3 },
     });
-    removeLabel.position.set(VW / 2 - 230, removeY + 10);
+    removeLabel.anchor.set(0.5);
+    removeLabel.position.set(panelX - 180, removeY + 20);
     this.addChild(removeLabel);
-    this.removeBtn = this.makeButton(VW / 2 + 80, removeY, '删卡', () => {
+    this.removeBtn = this.makeButton(panelX + 120, removeY + 20, '删卡', () => {
       if (run.gold < this.removeServicePrice) return;
       this.showRemoveOverlay();
     });
@@ -167,16 +178,23 @@ export class ShopScene extends Scene {
     this.addChild(this.removeBtn);
 
     // ---- 离开 ----
-    const leaveBtn = this.makeButton(VW / 2 + 30, VH / 2 + 280, '离开商店', () => {
+    const leaveBtn = this.makeButton(panelX, panelY + panelH / 2 - 40, '离开商店', () => {
       sfx('click');
       run.save();
       this.game.goto('map');
     });
     this.addChild(leaveBtn);
+    this.buildPotionTooltip();
   }
 
   private goldText!: Text;
   private removeBtn!: Container;
+  private rebuildUi(): void {
+    this.hidePotionTooltip();
+    this.removeChildren().forEach(child => child.destroy({ children: true }));
+    this.buildUi();
+  }
+
   private refreshGold(): void {
     if (this.goldText) this.goldText.text = `金币: ${this.game.run!.gold}`;
     this.refreshSlots();
@@ -185,15 +203,15 @@ export class ShopScene extends Scene {
   private refreshSlots(): void {
     const gold = this.game.run!.gold;
     for (const sv of this.slotViews) {
-      if (sv.slot.sold) continue;
-      if (gold >= sv.slot.price) {
-        sv.container.alpha = 1;
-        sv.container.eventMode = 'static';
-        sv.container.cursor = 'pointer';
-      } else {
+      if (sv.slot.sold) {
         sv.container.alpha = 0.5;
         sv.container.eventMode = 'none';
+        continue;
       }
+      const affordable = gold >= sv.slot.price;
+      sv.container.alpha = affordable ? 1 : 0.5;
+      sv.container.eventMode = 'static';
+      sv.container.cursor = affordable ? 'pointer' : 'default';
     }
     if (this.removeBtn) {
       this.removeBtn.alpha = gold >= this.removeServicePrice ? 1 : 0.4;
@@ -214,7 +232,7 @@ export class ShopScene extends Scene {
     if (!def) return;
     const ctr = new Container();
     ctr.position.set(x, y);
-    const s = 0.5;
+    const s = 0.65;
     ctr.scale.set(s);
 
     const frame = new Sprite(cardFrame(def.rarity, def.type));
@@ -235,6 +253,14 @@ export class ShopScene extends Scene {
     name.position.set(0, NAME_BAR.y + NAME_BAR.h / 2 - FRAME_H / 2);
     ctr.addChild(name);
 
+    const costText = new Text({
+      text: String(def.cost),
+      style: { fontSize: 16, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white, stroke: { color: PAL.black, width: 3 } },
+    });
+    costText.anchor.set(0.5);
+    costText.position.set(COST_GEM.cx - FRAME_W / 2, COST_GEM.cy - FRAME_H / 2);
+    ctr.addChild(costText);
+
     // Price tag
     const priceLabel = new Text({
       text: `${slot.price}金`,
@@ -253,37 +279,130 @@ export class ShopScene extends Scene {
       sold.position.set(0, -FRAME_H / 2 - 10);
       ctr.addChild(sold);
       ctr.alpha = 0.5;
-    } else if (gold >= slot.price) {
+    } else {
       ctr.eventMode = 'static';
       ctr.cursor = 'pointer';
-      ctr.on('pointertap', () => {
-        if (this.game.run!.gold < slot.price) return;
-        slot.sold = true;
-        const run = this.game.run!;
-        run.gold -= slot.price;
-        run.addCard(slot.id);
-        run.save();
-        sfx('coin');
-        onBuy();
-        // Mark sold
-        const sold2 = new Text({
-          text: '售罄',
-          style: { fontSize: 13, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gray3 },
-        });
-        sold2.anchor.set(0.5);
-        sold2.position.set(0, -FRAME_H / 2 - 10);
-        ctr.addChild(sold2);
-        ctr.alpha = 0.5;
-        priceLabel.text = '售罄';
-        priceLabel.style.fill = PAL.gray3;
-        ctr.eventMode = 'none';
-      });
-    } else {
-      ctr.alpha = 0.5;
+      ctr.on('pointertap', () => this.showCardPreview(slot, onBuy));
+      if (gold < slot.price) ctr.alpha = 0.5;
     }
 
     this.slotViews.push({ container: ctr, slot });
     this.addChild(ctr);
+  }
+
+  private showCardPreview(
+    slot: { id: string; price: number; sold: boolean },
+    onBuy: () => void,
+  ): void {
+    if (slot.sold) return;
+    this.hidePotionTooltip();
+
+    const def = CARDS[slot.id];
+    if (!def) return;
+
+    const overlay = new Container();
+    const dim = new Sprite(Texture.WHITE);
+    dim.tint = PAL.black;
+    dim.alpha = 0.72;
+    dim.width = VW;
+    dim.height = VH;
+    dim.eventMode = 'static';
+    overlay.addChild(dim);
+
+    const panelW = 480;
+    const panelH = 600;
+    const panel = new Sprite(pixelPanel(panelW, panelH));
+    panel.anchor.set(0.5);
+    panel.position.set(VW / 2, VH / 2);
+    overlay.addChild(panel);
+
+    const title = new Text({
+      text: def.name,
+      style: { fontSize: 28, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3, stroke: { color: PAL.black, width: 4 } },
+    });
+    title.anchor.set(0.5);
+    title.position.set(VW / 2, VH / 2 - panelH / 2 + 38);
+    overlay.addChild(title);
+
+    const card = this.buildLargeCard(def);
+    card.position.set(VW / 2, VH / 2 - 50);
+    overlay.addChild(card);
+
+    const price = new Text({
+      text: `价格：${slot.price}金`,
+      style: { fontSize: 20, fontFamily: 'sans-serif', fontWeight: 'bold', fill: this.game.run!.gold >= slot.price ? PAL.gold3 : PAL.gray3 },
+    });
+    price.anchor.set(0.5);
+    price.position.set(VW / 2, VH / 2 + 112);
+    overlay.addChild(price);
+
+    const close = (): void => {
+      if (overlay.parent === this) this.removeChild(overlay);
+      if (!overlay.destroyed) overlay.destroy({ children: true });
+    };
+
+    const buyBtn = this.makeButton(VW / 2, VH / 2 + 168, '购买', () => {
+      const run = this.game.run!;
+      if (slot.sold || run.gold < slot.price) return;
+      slot.sold = true;
+      run.gold -= slot.price;
+      run.addCard(slot.id);
+      run.save();
+      sfx('coin');
+      close();
+      onBuy();
+    });
+    const affordable = this.game.run!.gold >= slot.price;
+    buyBtn.alpha = affordable ? 1 : 0.4;
+    buyBtn.eventMode = affordable ? 'static' : 'none';
+    overlay.addChild(buyBtn);
+
+    const cancelBtn = this.makeButton(VW / 2, VH / 2 + 230, '取消', close);
+    overlay.addChild(cancelBtn);
+
+    this.addChild(overlay);
+  }
+
+  private buildLargeCard(def: CardDef): Container {
+    const ctr = new Container();
+    ctr.scale.set(1.5);
+
+    const frame = new Sprite(cardFrame(def.rarity, def.type));
+    frame.anchor.set(0.5);
+    ctr.addChild(frame);
+
+    const illus = new Sprite(cardIllustration(def.id));
+    illus.anchor.set(0.5);
+    illus.position.set(0, ILLUS_WINDOW.y + ILLUS_WINDOW.h / 2 - FRAME_H / 2);
+    illus.scale.set(ILLUS_WINDOW.w / illus.texture.width);
+    ctr.addChild(illus);
+
+    const name = new Text({
+      text: def.name,
+      style: { fontSize: 14, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white },
+    });
+    name.anchor.set(0.5);
+    name.position.set(0, NAME_BAR.y + NAME_BAR.h / 2 - FRAME_H / 2);
+    ctr.addChild(name);
+
+    const cost = new Text({
+      text: String(def.cost),
+      style: { fontSize: 16, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white, stroke: { color: PAL.black, width: 3 } },
+    });
+    cost.anchor.set(0.5);
+    cost.position.set(COST_GEM.cx - FRAME_W / 2, COST_GEM.cy - FRAME_H / 2);
+    ctr.addChild(cost);
+
+    const description = def.desc.replace(/\{(\w+)\}/g, (_match, key: string) => String(def.v[key]?.[0] ?? '?'));
+    const desc = new Text({
+      text: description,
+      style: { fontSize: 11, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: DESC_AREA.w, lineHeight: 13, align: 'center' },
+    });
+    desc.anchor.set(0.5);
+    desc.position.set(0, DESC_AREA.y + DESC_AREA.h / 2 - FRAME_H / 2);
+    ctr.addChild(desc);
+
+    return ctr;
   }
 
   private buildRelicSlot(x: number, y: number, slot: { id: string; price: number; sold: boolean }, gold: number, onBuy: () => void): void {
@@ -306,7 +425,7 @@ export class ShopScene extends Scene {
 
     const desc = new Text({
       text: def?.desc ?? '',
-      style: { fontSize: 11, fontFamily: 'sans-serif', fill: PAL.gray3, wordWrap: true, wordWrapWidth: 140 },
+      style: { fontSize: 11, fontFamily: 'sans-serif', fill: PAL.gray3, wordWrap: true, breakWords: true, wordWrapWidth: 220, lineHeight: 14 },
     });
     desc.anchor.set(0.5);
     desc.position.set(0, 52);
@@ -361,6 +480,44 @@ export class ShopScene extends Scene {
     this.addChild(ctr);
   }
 
+  private buildPotionTooltip(): void {
+    this.potionTooltip = new Container();
+    this.potionTooltip.visible = false;
+    this.potionTooltip.eventMode = 'none';
+    this.potionTooltipBg = new Graphics();
+    this.potionTooltipText = new Text({
+      text: '',
+      style: { fontSize: 16, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: 240, lineHeight: 21 },
+    });
+    this.potionTooltipText.position.set(12, 10);
+    this.potionTooltip.addChild(this.potionTooltipBg, this.potionTooltipText);
+    this.addChild(this.potionTooltip);
+  }
+
+  private showPotionTooltip(source: Container, def: PotionDef | undefined): void {
+    if (!def || !this.potionTooltip || this.potionTooltip.destroyed) return;
+    this.potionTooltipText.text = `${def.name}
+${def.desc}`;
+    const width = Math.max(220, Math.ceil(this.potionTooltipText.width) + 24);
+    const height = Math.ceil(this.potionTooltipText.height) + 20;
+    this.potionTooltipBg.clear()
+      .rect(0, 0, width, height)
+      .fill({ color: PAL.bgDark, alpha: 0.96 })
+      .stroke({ width: 2, color: PAL.gold1 });
+
+    const local = this.toLocal(source.getGlobalPosition());
+    let x = local.x + 45;
+    let y = local.y - height - 35;
+    if (x + width > VW - 12) x = VW - width - 12;
+    if (y < 12) y = local.y + 45;
+    this.potionTooltip.position.set(x, y);
+    this.potionTooltip.visible = true;
+  }
+
+  private hidePotionTooltip(): void {
+    if (this.potionTooltip && !this.potionTooltip.destroyed) this.potionTooltip.visible = false;
+  }
+
   private buildPotionSlot(x: number, y: number, slot: { id: string; price: number; sold: boolean }, gold: number, onBuy: () => void): void {
     const def = POTIONS[slot.id];
     const ctr = new Container();
@@ -396,33 +553,39 @@ export class ShopScene extends Scene {
       sold.position.set(0, -30);
       ctr.addChild(sold);
       ctr.alpha = 0.5;
-    } else if (gold >= slot.price) {
-      ctr.eventMode = 'static';
-      ctr.cursor = 'pointer';
-      ctr.on('pointertap', () => {
-        if (this.game.run!.gold < slot.price) return;
-        slot.sold = true;
-        const run = this.game.run!;
-        const ok = run.addPotion(slot.id);
-        if (!ok) return;
-        run.gold -= slot.price;
-        run.save();
-        sfx('coin');
-        onBuy();
-        const sold2 = new Text({
-          text: '售罄',
-          style: { fontSize: 13, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gray3 },
-        });
-        sold2.anchor.set(0.5);
-        sold2.position.set(0, -30);
-        ctr.addChild(sold2);
-        ctr.alpha = 0.5;
-        priceLabel.text = '售罄';
-        priceLabel.style.fill = PAL.gray3;
-        ctr.eventMode = 'none';
-      });
     } else {
-      ctr.alpha = 0.5;
+      ctr.eventMode = 'static';
+      ctr.cursor = gold >= slot.price ? 'pointer' : 'default';
+      ctr.on('pointerover', () => this.showPotionTooltip(ctr, def));
+      ctr.on('pointerout', () => this.hidePotionTooltip());
+
+      if (gold >= slot.price) {
+        ctr.on('pointertap', () => {
+          const run = this.game.run!;
+          if (run.gold < slot.price) return;
+          const ok = run.addPotion(slot.id);
+          if (!ok) return;
+          slot.sold = true;
+          run.gold -= slot.price;
+          run.save();
+          sfx('coin');
+          this.hidePotionTooltip();
+          onBuy();
+          const sold2 = new Text({
+            text: '售罄',
+            style: { fontSize: 13, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gray3 },
+          });
+          sold2.anchor.set(0.5);
+          sold2.position.set(0, -30);
+          ctr.addChild(sold2);
+          ctr.alpha = 0.5;
+          priceLabel.text = '售罄';
+          priceLabel.style.fill = PAL.gray3;
+          ctr.eventMode = 'none';
+        });
+      } else {
+        ctr.alpha = 0.5;
+      }
     }
 
     this.slotViews.push({ container: ctr, slot });
