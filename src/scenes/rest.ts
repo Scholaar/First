@@ -2,12 +2,10 @@ import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Scene, type Game } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { pixelButton, pixelPanel, heroPortrait, cardFrame, ILLUS_WINDOW, NAME_BAR, DESC_AREA, COST_GEM, FRAME_W, FRAME_H } from '../art/uiArt';
+import { pixelButton, pixelPanel, heroPortrait } from '../art/uiArt';
 import { ParticleSystem } from '../engine/particles';
 import { sfx } from '../engine/audio';
-import { cardIllustration } from '../art/cardArt';
-import { CARDS } from '../data/cards';
-import type { CardDef, CardInstance } from '../core/types';
+import { CardPickOverlay } from './cardPickOverlay';
 
 // 篝火场景：休息回血 或 升级一张卡
 export class RestScene extends Scene {
@@ -98,126 +96,26 @@ export class RestScene extends Scene {
     this.addChild(sticks);
   }
 
-  private showUpgradeOverlay(): void {
+  private async showUpgradeOverlay(): Promise<void> {
     const run = this.game.run!;
-    if (run.deck.length === 0) return;
+    if (run.deck.length === 0 || run.deck.every(card => card.upgraded)) return;
 
-    const overlay = new Container();
-    const dim = new Sprite(Texture.WHITE);
-    dim.tint = PAL.bgDark;
-    dim.alpha = 0.98;
-    dim.width = VW;
-    dim.height = VH;
-    dim.eventMode = 'static';
-    overlay.addChild(dim);
-
-    const panel = new Sprite(pixelPanel(1300, 780));
-    panel.anchor.set(0.5);
-    panel.position.set(VW / 2, VH / 2);
-    overlay.addChild(panel);
-
-    const title = new Text({ text: '锻造台', style: { fontSize: 34, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3, stroke: { color: PAL.black, width: 4 } } });
-    title.anchor.set(0.5); title.position.set(VW / 2, 95); overlay.addChild(title);
-    const hint = new Text({ text: '悬停查看强化效果，选中后点击“确认锻造”', style: { fontSize: 17, fontFamily: 'sans-serif', fill: PAL.silver } });
-    hint.anchor.set(0.5); hint.position.set(VW / 2, 138); overlay.addChild(hint);
-    const bagLabel = new Text({ text: '背包卡牌', style: { fontSize: 22, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white } });
-    bagLabel.position.set(205, 165); overlay.addChild(bagLabel);
-    overlay.addChild(new Graphics().moveTo(955, 165).lineTo(955, 720).stroke({ width: 2, color: PAL.stone2 }));
-    const previewTitle = new Text({ text: '强化预览', style: { fontSize: 22, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.green3 } });
-    previewTitle.anchor.set(0.5); previewTitle.position.set(1190, 175); overlay.addChild(previewTitle);
-
-    const grid = new Container(); overlay.addChild(grid);
-    const previewHolder = new Container(); previewHolder.position.set(1190, 405); overlay.addChild(previewHolder);
-    const selectedText = new Text({ text: '未选择卡牌', style: { fontSize: 18, fontFamily: 'sans-serif', fill: PAL.gray3 } });
-    selectedText.anchor.set(0.5); selectedText.position.set(1190, 570); overlay.addChild(selectedText);
-
-    let selected: CardInstance | null = null;
-    let page = 0;
-    const pageSize = 15;
-    const columns = 5;
-    const pageCount = Math.max(1, Math.ceil(run.deck.length / pageSize));
-    const highlights: Array<{ uid: number; outline: Graphics }> = [];
-
-    const renderPreview = (card: CardInstance | null): void => {
-      previewHolder.removeChildren().forEach(child => child.destroy({ children: true }));
-      if (!card) {
-        const empty = new Text({ text: '将鼠标移到卡牌上\n查看强化后的效果', style: { fontSize: 18, fontFamily: 'sans-serif', fill: PAL.gray3, align: 'center', lineHeight: 26 } });
-        empty.anchor.set(0.5); previewHolder.addChild(empty); return;
-      }
-      previewHolder.addChild(this.buildForgeCard(card, true, 1.35));
-    };
-
-    const confirmBtn = this.makeSimpleButton(1190, 640, '确认锻造', () => {
-      if (!selected || selected.upgraded) return;
-      run.upgradeCard(selected.uid); run.save(); sfx('upgrade'); this.game.goto('map');
+    const overlay = new CardPickOverlay({
+      cards: run.deck,
+      mode: 'upgrade',
+      title: '\u953b\u9020\u53f0',
+      confirmLabel: '\u786e\u8ba4\u953b\u9020',
+      allowSkip: true,
+      skipLabel: '\u8fd4\u56de\u8425\u5730',
     });
-    confirmBtn.alpha = 0.4; confirmBtn.eventMode = 'none'; overlay.addChild(confirmBtn);
+    this.addChild(overlay);
+    const selected = await overlay.promise;
+    if (!selected || selected.upgraded) return;
 
-    const updateSelection = (card: CardInstance): void => {
-      if (card.upgraded) return;
-      selected = card;
-      for (const entry of highlights) entry.outline.visible = entry.uid === card.uid;
-      selectedText.text = `已选择：${CARDS[card.defId]?.name ?? card.defId}`;
-      selectedText.style.fill = PAL.green3;
-      confirmBtn.alpha = 1; confirmBtn.eventMode = 'static'; confirmBtn.cursor = 'pointer'; renderPreview(card);
-    };
-
-    const pageText = new Text({ text: '', style: { fontSize: 16, fontFamily: 'sans-serif', fill: PAL.silver } });
-    pageText.anchor.set(0.5); pageText.position.set(580, 765); overlay.addChild(pageText);
-    const renderPage = (): void => {
-      grid.removeChildren().forEach(child => child.destroy({ children: true })); highlights.length = 0;
-      const cards = run.deck.slice(page * pageSize, (page + 1) * pageSize);
-      cards.forEach((card, index) => {
-        const col = index % columns; const row = Math.floor(index / columns);
-        const cardView = this.buildForgeCard(card, false, 0.62);
-        cardView.position.set(265 + col * 140, 250 + row * 170);
-        const outline = new Graphics().rect(-FRAME_W / 2 - 3, -FRAME_H / 2 - 3, FRAME_W + 6, FRAME_H + 6).stroke({ width: 3, color: PAL.green3 });
-        outline.visible = selected?.uid === card.uid; cardView.addChildAt(outline, 0); highlights.push({ uid: card.uid, outline });
-        if (card.upgraded) {
-          const done = new Text({ text: '已强化', style: { fontSize: 11, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.green3, stroke: { color: PAL.black, width: 2 } } });
-          done.anchor.set(0.5); done.position.set(0, -FRAME_H / 2 - 12); cardView.addChild(done); cardView.alpha = 0.65;
-        } else { cardView.cursor = 'pointer'; cardView.on('pointertap', () => updateSelection(card)); }
-        cardView.eventMode = 'static';
-        cardView.on('pointerover', () => renderPreview(card));
-        cardView.on('pointerout', () => renderPreview(selected));
-        grid.addChild(cardView);
-      });
-      pageText.text = pageCount > 1 ? `${page + 1} / ${pageCount}` : '';
-    };
-
-    if (pageCount > 1) {
-      const prev = this.makeSimpleButton(450, 765, '上一页', () => { if (page <= 0) return; page--; renderPage(); });
-      const next = this.makeSimpleButton(710, 765, '下一页', () => { if (page >= pageCount - 1) return; page++; renderPage(); });
-      overlay.addChild(prev, next);
-    }
-    const close = (): void => { if (overlay.parent === this) this.removeChild(overlay); if (!overlay.destroyed) overlay.destroy({ children: true }); };
-    overlay.addChild(this.makeSimpleButton(1190, 755, '返回营地', close));
-    renderPreview(null); renderPage(); this.addChild(overlay);
-  }
-
-  private buildForgeCard(card: CardInstance, forceUpgraded: boolean, scale: number): Container {
-    const ctr = new Container(); ctr.scale.set(scale);
-    const def: CardDef | undefined = CARDS[card.defId]; if (!def) return ctr;
-    const upgraded = forceUpgraded || card.upgraded;
-    const frame = new Sprite(cardFrame(def.rarity, def.type)); frame.anchor.set(0.5); ctr.addChild(frame);
-    const illus = new Sprite(cardIllustration(def.id)); illus.anchor.set(0.5); illus.position.set(0, ILLUS_WINDOW.y + ILLUS_WINDOW.h / 2 - FRAME_H / 2); illus.scale.set(ILLUS_WINDOW.w / illus.texture.width); if (forceUpgraded && !card.upgraded) illus.tint = 0xccffcc; ctr.addChild(illus);
-    const name = new Text({ text: def.name + (upgraded ? '+' : ''), style: { fontSize: 14, fontFamily: 'sans-serif', fontWeight: 'bold', fill: upgraded ? PAL.green3 : PAL.white } });
-    name.anchor.set(0.5); name.position.set(0, NAME_BAR.y + NAME_BAR.h / 2 - FRAME_H / 2); ctr.addChild(name);
-    const cost = upgraded && def.upCost !== undefined ? def.upCost : def.cost;
-    const costText = new Text({ text: String(cost), style: { fontSize: 16, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white, stroke: { color: PAL.black, width: 3 } } });
-    costText.anchor.set(0.5); costText.position.set(COST_GEM.cx - FRAME_W / 2, COST_GEM.cy - FRAME_H / 2); ctr.addChild(costText);
-    const valueIndex = upgraded ? 1 : 0;
-    const description = def.desc.replace(/\{(\w+)\}/g, (_match, key: string) => String(def.v[key]?.[valueIndex] ?? '?'));
-    const desc = new Text({ text: description, style: { fontSize: 10, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: DESC_AREA.w - 6, lineHeight: 12, align: 'center' } });
-    desc.anchor.set(0.5); desc.position.set(0, DESC_AREA.y + DESC_AREA.h / 2 - FRAME_H / 2); ctr.addChild(desc);
-    return ctr;
-  }
-
-  private makeSimpleButton(x: number, y: number, label: string, onClick: () => void): Container {
-    const ctr = new Container(); ctr.position.set(x, y);
-    const bg = new Sprite(pixelButton(150, 44)); bg.anchor.set(0.5);
-    const text = new Text({ text: label, style: { fontSize: 19, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3, stroke: { color: PAL.black, width: 3 } } }); text.anchor.set(0.5);
-    ctr.addChild(bg, text); ctr.eventMode = 'static'; ctr.cursor = 'pointer'; ctr.on('pointertap', onClick); return ctr;
+    run.upgradeCard(selected.uid);
+    run.save();
+    sfx('upgrade');
+    this.game.goto('map');
   }
 
   private makeButton(x: number, y: number, label: string, sub: string, onClick: () => void): Container {

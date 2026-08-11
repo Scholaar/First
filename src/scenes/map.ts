@@ -11,11 +11,20 @@ import { RNG } from '../core/rng';
 import { CARDS } from '../data/cards';
 
 // ---- 布局常量 ----
-const ROW_H = 52;
-const COL_W = 180;
-const NODE_X0 = 200;
-const NODE_Y0 = 90;
+const ROW_H = 96;
+const COL_W = 150;
+const NODE_X0 = 350;
+const NODE_Y0 = 120;
+const MAP_BOTTOM_PAD = 90;
 const TOP_BAR_H = 56;
+
+// Enlarged map-node dimensions; current spacing already leaves enough room.
+const NODE_OUTER_R = 26;
+const NODE_MIDDLE_R = 23;
+const NODE_INNER_R = 20;
+const NODE_RING_R = 30;
+const NODE_ICON_SCALE = 1.5;
+const MINI_HEAD_OFFSET_Y = 38;
 
 /** DFS 寻找从 row0 起始到目标节点的任意一条路径（地图为分层 DAG） */
 function findPath(nodes: MapNode[], targetId: number): Set<number> {
@@ -72,7 +81,7 @@ export class MapScene extends Scene {
     this.reachableIds = this.computeReachable();
 
     // 计算是否需要滚动
-    const contentH = NODE_Y0 + 14 * ROW_H + 60; // ~878
+    const contentH = NODE_Y0 + 14 * ROW_H + MAP_BOTTOM_PAD;
     this.maxScroll = Math.max(0, contentH - (VH - TOP_BAR_H));
     this.scrollY = 0;
 
@@ -170,14 +179,15 @@ export class MapScene extends Scene {
 
       // 圆形石座
       const pedestal = new Graphics()
-        .circle(0, 0, 17).fill(PAL.stone1)
-        .circle(0, 0, 15).fill(PAL.stone2)
-        .circle(0, 0, 13).fill(PAL.stone1);
+        .circle(0, 0, NODE_OUTER_R).fill(PAL.stone1)
+        .circle(0, 0, NODE_MIDDLE_R).fill(PAL.stone2)
+        .circle(0, 0, NODE_INNER_R).fill(PAL.stone1);
       ctr.addChild(pedestal);
 
       // 节点图标
       const icon = new Sprite(nodeIcon(node.type));
       icon.anchor.set(0.5);
+      icon.scale.set(NODE_ICON_SCALE);
       ctr.addChild(icon);
 
       ctr.position.set(x, y);
@@ -188,7 +198,7 @@ export class MapScene extends Scene {
       // 金环（可用节点闪烁用）
       const ring = new Graphics();
       if (this.availableIds.includes(node.id)) {
-        ring.circle(0, 0, 20).stroke({ width: 2, color: PAL.gold3 });
+        ring.circle(0, 0, NODE_RING_R).stroke({ width: 3, color: PAL.gold3 });
       }
       ctr.addChild(ring);
       this.nodeRings.set(node.id, ring);
@@ -216,7 +226,7 @@ export class MapScene extends Scene {
     for (const id of this.pathIds) {
       const n = byId.get(id);
       if (!n) continue;
-      g.circle(this.nX(n.col), this.nY(n.row), 20).stroke({ width: 3, color: PAL.gold2 });
+      g.circle(this.nX(n.col), this.nY(n.row), NODE_RING_R).stroke({ width: 4, color: PAL.gold2 });
     }
     // 金边连线
     for (const id of this.pathIds) {
@@ -243,7 +253,7 @@ export class MapScene extends Scene {
     this.miniHead = new Sprite(heroPortrait());
     this.miniHead.anchor.set(0.5);
     this.miniHead.scale.set(0.9);
-    this.miniHead.position.set(this.nX(node.col), this.nY(node.row) - 24);
+    this.miniHead.position.set(this.nX(node.col), this.nY(node.row) - MINI_HEAD_OFFSET_Y);
     this.mapLayer.addChild(this.miniHead);
   }
 

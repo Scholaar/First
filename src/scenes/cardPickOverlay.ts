@@ -1,11 +1,11 @@
-import { Container, Graphics, Sprite, Text, TextStyle, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
 import { cardFrame, pixelButton, pixelPanel, ILLUS_WINDOW, NAME_BAR, DESC_AREA, COST_GEM, FRAME_W, FRAME_H } from '../art/uiArt';
 import { cardIllustration } from '../art/cardArt';
 import { CARDS } from '../data/cards';
 import type { CardInstance } from '../core/types';
-import { tween, tweenAsync } from '../engine/tween';
+import { tween } from '../engine/tween';
 import { sfx } from '../engine/audio';
 
 const CARD_BASE_SCALE = 1.2;
@@ -40,7 +40,6 @@ export class CardPickOverlay extends Container {
   private mode: PickMode;
   private selectedIdx = -1;
   private cardViews: Container[] = [];
-  private upgradePreviews: Container[] = []; // upgrade mode: right-side upgraded card
   private confirmBtn!: Container;
   private skipBtn?: Container;
 
@@ -55,19 +54,24 @@ export class CardPickOverlay extends Container {
 
     // Dim background
     const dim = new Sprite(Texture.WHITE);
-    dim.tint = 0x000000;
-    dim.alpha = 0.55;
+    dim.tint = this.mode === 'upgrade' ? PAL.bgDark : 0x000000;
+    dim.alpha = this.mode === 'upgrade' ? 0.98 : 0.55;
     dim.width = VW;
     dim.height = VH;
     dim.eventMode = 'static';
     // 点击空白区域不关闭（需明确选择）
     this.addChild(dim);
 
+    if (this.mode === 'upgrade') {
+      this.buildUpgradePicker(opts);
+      return;
+    }
+
     // Panel
     const cols = Math.min(opts.cards.length, 4);
     const rows = Math.ceil(opts.cards.length / cols);
     const cardW = (FRAME_W + 20) * CARD_BASE_SCALE;
-    const cardH = (this.mode === 'upgrade' ? FRAME_H * 2 + 20 : FRAME_H) * CARD_BASE_SCALE;
+    const cardH = FRAME_H * CARD_BASE_SCALE;
     const panelW = Math.max(400, cols * cardW + 60);
     const panelH = 80 + rows * cardH + 100;
     const panel = new Sprite(pixelPanel(panelW, panelH));
@@ -101,29 +105,13 @@ export class CardPickOverlay extends Container {
       this.cardViews.push(cv);
       this.addChild(cv);
 
-      // upgrade mode: show upgraded version side by side
-      if (this.mode === 'upgrade') {
-        const uc = { uid: c.uid, defId: c.defId, upgraded: true };
-        const ucv = this.buildCardView(uc, cx + cardW * 0.55, cy, true);
-        ucv.alpha = 0.6;
-        this.upgradePreviews.push(ucv);
-        this.addChild(ucv);
 
-        // Arrow between
-        const arrow = new Text({
-          text: '→',
-          style: { fontSize: 28, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.green3, stroke: { color: PAL.black, width: 3 } },
-        });
-        arrow.anchor.set(0.5);
-        arrow.position.set(cx + cardW * 0.3, cy);
-        this.addChild(arrow);
-      }
     });
 
     // Confirm button
     this.confirmBtn = this.makeButton(
       VW / 2 - 80, VH / 2 + panelH / 2 - 60,
-      opts.confirmLabel ?? (this.mode === 'remove' ? '删除' : this.mode === 'upgrade' ? '升级' : '选择'),
+      opts.confirmLabel ?? (this.mode === 'remove' ? '\u5220\u9664' : '\u9009\u62e9'),
       () => {
         if (this.selectedIdx < 0) return;
         sfx('click');
@@ -148,6 +136,159 @@ export class CardPickOverlay extends Container {
       );
       this.addChild(this.skipBtn);
     }
+  }
+
+  private buildUpgradePicker(opts: PickOpts): void {
+    const panel = new Sprite(pixelPanel(1300, 780));
+    panel.anchor.set(0.5);
+    panel.position.set(VW / 2, VH / 2);
+    this.addChild(panel);
+
+    const title = new Text({
+      text: opts.title,
+      style: { fontSize: 34, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3, stroke: { color: PAL.black, width: 4 } },
+    });
+    title.anchor.set(0.5);
+    title.position.set(VW / 2, 95);
+    this.addChild(title);
+
+    const hint = new Text({
+      text: '\u60ac\u505c\u67e5\u770b\u5f3a\u5316\u6548\u679c\uff0c\u9009\u4e2d\u540e\u70b9\u51fb\u201c\u786e\u8ba4\u953b\u9020\u201d',
+      style: { fontSize: 17, fontFamily: 'sans-serif', fill: PAL.silver },
+    });
+    hint.anchor.set(0.5);
+    hint.position.set(VW / 2, 138);
+    this.addChild(hint);
+
+    const bagLabel = new Text({
+      text: '\u80cc\u5305\u5361\u724c',
+      style: { fontSize: 22, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white },
+    });
+    bagLabel.position.set(205, 165);
+    this.addChild(bagLabel);
+    this.addChild(new Graphics().moveTo(955, 165).lineTo(955, 720).stroke({ width: 2, color: PAL.stone2 }));
+
+    const previewTitle = new Text({
+      text: '\u5f3a\u5316\u9884\u89c8',
+      style: { fontSize: 22, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.green3 },
+    });
+    previewTitle.anchor.set(0.5);
+    previewTitle.position.set(1190, 175);
+    this.addChild(previewTitle);
+
+    const grid = new Container();
+    const previewHolder = new Container();
+    previewHolder.position.set(1190, 405);
+    const selectedText = new Text({
+      text: '\u672a\u9009\u62e9\u5361\u724c',
+      style: { fontSize: 18, fontFamily: 'sans-serif', fill: PAL.gray3 },
+    });
+    selectedText.anchor.set(0.5);
+    selectedText.position.set(1190, 570);
+    this.addChild(grid, previewHolder, selectedText);
+
+    let page = 0;
+    const pageSize = 15;
+    const columns = 5;
+    const pageCount = Math.max(1, Math.ceil(opts.cards.length / pageSize));
+    const highlights: Array<{ uid: number; outline: Graphics }> = [];
+
+    const renderPreview = (card: CardInstance | null): void => {
+      previewHolder.removeChildren().forEach(child => child.destroy({ children: true }));
+      if (!card) {
+        const empty = new Text({
+          text: '\u5c06\u9f20\u6807\u79fb\u5230\u5361\u724c\u4e0a\\n\u67e5\u770b\u5f3a\u5316\u540e\u7684\u6548\u679c',
+          style: { fontSize: 18, fontFamily: 'sans-serif', fill: PAL.gray3, align: 'center', lineHeight: 26 },
+        });
+        empty.anchor.set(0.5);
+        previewHolder.addChild(empty);
+        return;
+      }
+      const preview = this.buildCardView({ uid: card.uid, defId: card.defId, upgraded: true }, 0, 0, true, false);
+      preview.scale.set(1.35);
+      previewHolder.addChild(preview);
+    };
+
+    this.confirmBtn = this.makeButton(1190, 640, opts.confirmLabel ?? '\u786e\u8ba4\u953b\u9020', () => {
+      if (this.selectedIdx < 0) return;
+      sfx('click');
+      this.resolve(opts.cards[this.selectedIdx]);
+      this.close();
+    });
+    this.confirmBtn.alpha = 0.4;
+    this.confirmBtn.eventMode = 'none';
+    this.addChild(this.confirmBtn);
+
+    const updateSelection = (card: CardInstance | { uid: number; defId: string; upgraded: boolean }, index: number): void => {
+      if (card.upgraded) return;
+      this.selectedIdx = index;
+      for (const entry of highlights) entry.outline.visible = entry.uid === card.uid;
+      selectedText.text = `\u5df2\u9009\u62e9\uff1a${CARDS[card.defId]?.name ?? card.defId}`;
+      selectedText.style.fill = PAL.green3;
+      this.confirmBtn.alpha = 1;
+      this.confirmBtn.eventMode = 'static';
+      this.confirmBtn.cursor = 'pointer';
+      renderPreview(card as CardInstance);
+    };
+
+    const pageText = new Text({ text: '', style: { fontSize: 16, fontFamily: 'sans-serif', fill: PAL.silver } });
+    pageText.anchor.set(0.5);
+    pageText.position.set(580, 765);
+    this.addChild(pageText);
+
+    const renderPage = (): void => {
+      grid.removeChildren().forEach(child => child.destroy({ children: true }));
+      highlights.length = 0;
+      const cards = opts.cards.slice(page * pageSize, (page + 1) * pageSize);
+      cards.forEach((card, index) => {
+        const col = index % columns;
+        const row = Math.floor(index / columns);
+        const absoluteIndex = page * pageSize + index;
+        const cardView = this.buildCardView(card, 265 + col * 140, 250 + row * 170, false, false);
+        cardView.scale.set(0.62);
+        const outline = new Graphics()
+          .rect(-FRAME_W / 2 - 3, -FRAME_H / 2 - 3, FRAME_W + 6, FRAME_H + 6)
+          .stroke({ width: 3, color: PAL.green3 });
+        outline.visible = this.selectedIdx === absoluteIndex;
+        cardView.addChildAt(outline, 0);
+        highlights.push({ uid: card.uid, outline });
+        if (card.upgraded) {
+          const done = new Text({
+            text: '\u5df2\u5f3a\u5316',
+            style: { fontSize: 11, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.green3, stroke: { color: PAL.black, width: 2 } },
+          });
+          done.anchor.set(0.5);
+          done.position.set(0, -FRAME_H / 2 - 12);
+          cardView.addChild(done);
+          cardView.alpha = 0.65;
+        } else {
+          cardView.cursor = 'pointer';
+          cardView.on('pointertap', () => updateSelection(card, absoluteIndex));
+        }
+        cardView.eventMode = 'static';
+        cardView.on('pointerover', () => renderPreview(card as CardInstance));
+        cardView.on('pointerout', () => renderPreview(this.selectedIdx >= 0 ? opts.cards[this.selectedIdx] as CardInstance : null));
+        grid.addChild(cardView);
+      });
+      pageText.text = pageCount > 1 ? `${page + 1} / ${pageCount}` : '';
+    };
+
+    if (pageCount > 1) {
+      const prev = this.makeButton(450, 765, '\u4e0a\u4e00\u9875', () => { if (page > 0) { page--; renderPage(); } });
+      const next = this.makeButton(710, 765, '\u4e0b\u4e00\u9875', () => { if (page < pageCount - 1) { page++; renderPage(); } });
+      this.addChild(prev, next);
+    }
+    if (opts.allowSkip) {
+      const skip = this.makeButton(1190, 755, opts.skipLabel ?? '\u8fd4\u56de', () => {
+        sfx('click');
+        this.resolve(null);
+        this.close();
+      });
+      this.addChild(skip);
+    }
+
+    renderPreview(null);
+    renderPage();
   }
 
   private select(idx: number): void {
@@ -182,6 +323,7 @@ export class CardPickOverlay extends Container {
     x: number,
     y: number,
     isPreview = false,
+    showUpgradeDiff = true,
   ): Container {
     const ctr = new Container();
     ctr.position.set(x, y);
@@ -263,7 +405,7 @@ export class CardPickOverlay extends Container {
     ctr.addChild(rarityBadge);
 
     // 升级前后差异显示
-    if (this.mode === 'upgrade' && !isPreview) {
+    if (this.mode === 'upgrade' && !isPreview && showUpgradeDiff) {
       // Show key stat changes
       const changes: string[] = [];
       for (const [k, [base, up]] of Object.entries(def.v)) {

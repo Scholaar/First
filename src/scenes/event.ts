@@ -138,10 +138,10 @@ export class EventScene extends Scene {
       const upgradeable = run.deck.filter(c => !c.upgraded);
       if (upgradeable.length > 0) {
         const overlay = new CardPickOverlay({
-          cards: upgradeable.length > 0 ? upgradeable : run.deck,
+          cards: run.deck,
           mode: 'upgrade',
-          title: '选择一张卡牌升级',
-          confirmLabel: '升级',
+          title: '\u953b\u9020\u53f0',
+          confirmLabel: '\u786e\u8ba4\u953b\u9020',
         });
         this.addChild(overlay);
         const selected = await overlay.promise;
