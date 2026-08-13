@@ -24,3 +24,23 @@ Vite + TypeScript(strict) + PixiJS v8 (WebGL) + Vitest + WebAudio 合成音效
 - 右键取消药水指向模式
 - 弃牌堆点击可查看详情
 - 地图界面点击发光节点前往下一层
+
+## Nginx 部署
+
+生产访问路径：
+
+```text
+http://<服务器IP>/first/
+```
+
+快速更新部署：
+
+```bash
+npm run build
+sudo install -d -m 0755 /var/www/first
+sudo cp -a dist/. /var/www/first/
+sudo nginx -t
+sudo systemctl reload nginx
+```
+
+首次部署、添加其他项目、静态站点和反向代理的完整说明见：[Nginx 多项目部署文档](docs/nginx-deployment.md)。
