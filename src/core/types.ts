@@ -209,7 +209,13 @@ export interface MapNode { id: number; row: number; col: number; type: NodeType;
 export interface GameMap { nodes: MapNode[]; rows: number; }
 
 // ---------- 事件 ----------
-export interface EventChoice { text: string; result: string; apply: (run: RunLike, rng: RngLike) => void; }
+export interface EventChoice {
+  text: string;
+  result: string;
+  apply: (run: RunLike, rng: RngLike) => void;
+  available?: (run: RunLike) => boolean;
+  cardAction?: 'upgrade' | 'remove';
+}
 export interface EventDef { id: string; name: string; desc: string; choices: EventChoice[]; }
 
 // ---------- 单局状态（run.ts 实现类，这里是接口给 data 层用） ----------

@@ -26,23 +26,6 @@ const NODE_RING_R = 30;
 const NODE_ICON_SCALE = 1.5;
 const MINI_HEAD_OFFSET_Y = 38;
 
-/** DFS 寻找从 row0 起始到目标节点的任意一条路径（地图为分层 DAG） */
-function findPath(nodes: MapNode[], targetId: number): Set<number> {
-  const path = new Set<number>();
-  const visited = new Set<number>();
-  function dfs(id: number): boolean {
-    if (visited.has(id)) return false;
-    visited.add(id);
-    if (id === targetId) { path.add(id); return true; }
-    const node = nodes.find(n => n.id === id);
-    if (!node) return false;
-    for (const nid of node.next) if (dfs(nid)) { path.add(id); return true; }
-    return false;
-  }
-  for (const s of nodes.filter(n => n.row === 0)) if (dfs(s.id)) return path;
-  return path;
-}
-
 /** 随机选取一件玩家尚未拥有的遗物（排除初始遗物） */
 function randomUnownedRelic(owned: string[]): string | null {
   const pool = availableRewardRelics(owned);
@@ -59,6 +42,7 @@ export class MapScene extends Scene {
 
   private availableIds: number[] = [];
   private pathIds = new Set<number>();
+  private pathSequence: number[] = [];
   private reachableIds = new Set<number>();
 
   private mapLayer!: Container;
@@ -77,7 +61,8 @@ export class MapScene extends Scene {
     if (!run) { this.game.goto('menu'); return; }
 
     this.availableIds = run.availableNodes();
-    this.pathIds = run.currentNode >= 0 ? findPath(run.map.nodes, run.currentNode) : new Set();
+    this.pathSequence = [...run.nodePath];
+    this.pathIds = new Set(this.pathSequence);
     this.reachableIds = this.computeReachable();
 
     // 计算是否需要滚动
@@ -228,18 +213,14 @@ export class MapScene extends Scene {
       if (!n) continue;
       g.circle(this.nX(n.col), this.nY(n.row), NODE_RING_R).stroke({ width: 4, color: PAL.gold2 });
     }
-    // 金边连线
-    for (const id of this.pathIds) {
-      const n = byId.get(id);
-      if (!n) continue;
-      for (const nid of n.next) {
-        if (!this.pathIds.has(nid)) continue;
-        const child = byId.get(nid);
-        if (!child) continue;
-        g.moveTo(this.nX(n.col), this.nY(n.row))
-         .lineTo(this.nX(child.col), this.nY(child.row))
-         .stroke({ width: 3, color: PAL.gold2 });
-      }
+    // 严格按玩家实际移动顺序绘制边，不再从 DAG 中猜测任意来路。
+    for (let i = 1; i < this.pathSequence.length; i++) {
+      const parent = byId.get(this.pathSequence[i - 1]!);
+      const child = byId.get(this.pathSequence[i]!);
+      if (!parent || !child || !parent.next.includes(child.id)) continue;
+      g.moveTo(this.nX(parent.col), this.nY(parent.row))
+       .lineTo(this.nX(child.col), this.nY(child.row))
+       .stroke({ width: 3, color: PAL.gold2 });
     }
     this.mapLayer.addChild(g);
   }
@@ -445,7 +426,8 @@ export class MapScene extends Scene {
   private refreshMapState(): void {
     const run = this.game.run!;
     this.availableIds = run.availableNodes();
-    this.pathIds = run.currentNode >= 0 ? findPath(run.map.nodes, run.currentNode) : new Set();
+    this.pathSequence = [...run.nodePath];
+    this.pathIds = new Set(this.pathSequence);
     this.reachableIds = this.computeReachable();
     this.buildMapContent();
   }

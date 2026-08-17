@@ -3,8 +3,7 @@ import { eligibleCardIds } from './cards';
 import { availableRewardRelics } from './relics';
 import { POTIONS } from './potions';
 
-// 6 个事件。choice.result 为结算后展示的中文文案；
-// forge 的升级选项 result 固定为 'upgrade'，事件场景识别后跳转选卡升级界面。
+// 11 个事件。事件选项可声明前置条件，并可在结算后打开通用选卡弹窗。
 export const EVENTS: EventDef[] = [
   {
     id: 'gamble', name: '地穴赌徒',
@@ -13,6 +12,7 @@ export const EVENTS: EventDef[] = [
       {
         text: '赌上30金币（50%翻倍 / 50%全失）',
         result: '骰子在石桌上跳动，赌徒的笑声在地穴里回荡。',
+        available: run => run.gold >= 30,
         apply: (run, rng) => {
           if (rng.next() < 0.5) run.gold += 30;
           else run.gold = Math.max(0, run.gold - 30);
@@ -61,6 +61,7 @@ export const EVENTS: EventDef[] = [
       {
         text: '探查泉底（50%获得药水 / 50%失去5点生命）',
         result: '你把手伸进冰冷的泉水深处……',
+        available: run => run.potions.length < 3,
         apply: (run, rng) => {
           if (rng.next() < 0.5) run.addPotion(rng.pick(Object.keys(POTIONS)));
           else run.damage(5);
@@ -74,7 +75,9 @@ export const EVENTS: EventDef[] = [
     choices: [
       {
         text: '借用铁砧，升级一张卡牌',
-        result: 'upgrade',
+        result: '火星飞溅，铁砧下传来沉闷而满足的回响。',
+        available: run => run.deck.some(card => !card.upgraded),
+        cardAction: 'upgrade',
         apply: () => {},
       },
       {
@@ -107,6 +110,7 @@ export const EVENTS: EventDef[] = [
       {
         text: '打开（60%获得遗物 / 40%被咬）',
         result: '你屏住呼吸，掀开了箱盖……',
+        available: run => availableRewardRelics(run.relics).length > 0,
         apply: (run, rng) => {
           if (rng.next() < 0.6) {
             const avail = availableRewardRelics(run.relics);
@@ -120,6 +124,133 @@ export const EVENTS: EventDef[] = [
       {
         text: '离开',
         result: '你绕开了宝箱。背后似乎传来一声失望的咂嘴。',
+        apply: () => {},
+      },
+    ],
+  },
+  {
+    id: 'forbiddenLibrary', name: '禁书库',
+    desc: '铁门后堆满了被锁链捆住的书卷。烛火没有风却不停摇曳，最深处的一本书正自行翻页。',
+    choices: [
+      {
+        text: '阅读禁书（失去8生命，获得一张罕见卡牌）',
+        result: '文字像烧红的针刺入脑海。你合上书时，已经掌握了一段不属于凡人的知识。',
+        apply: (run, rng) => {
+          run.damage(8);
+          run.addCard(rng.pick(eligibleCardIds(run.characterId, 'uncommon')));
+        },
+      },
+      {
+        text: '撕下书页（回复8生命）',
+        result: '书页化作温热的灰烬，短暂地缝合了你的伤口。',
+        apply: run => run.heal(8),
+      },
+      {
+        text: '关上铁门',
+        result: '锁链重新安静下来，书库的低语被关在门后。',
+        apply: () => {},
+      },
+    ],
+  },
+  {
+    id: 'boneCollector', name: '骨匠的收藏',
+    desc: '一位戴着鹿角面具的骨匠正在给骨片编号。他抬头看了看你的牌组："丢掉一件旧东西，我就给你一袋真正有用的硬通货。"',
+    choices: [
+      {
+        text: '交出一张卡牌（获得45金币）',
+        result: '骨匠满意地收起卡牌，把一袋沉甸甸的金币推到你面前。',
+        available: run => run.deck.length > 0,
+        cardAction: 'remove',
+        apply: run => { run.gold += 45; },
+      },
+      {
+        text: '拒绝交易（失去8点生命）',
+        result: '骨匠的面具裂开一道缝，尖锐的骨屑划过你的皮肤。',
+        apply: run => run.damage(8),
+      },
+    ],
+  },
+  {
+    id: 'shatteredMirror', name: '裂镜回廊',
+    desc: '回廊两侧立着无数碎裂的镜子。每一块镜面里的你都握着不同的武器，只有最中央的倒影空着双手。',
+    choices: [
+      {
+        text: '触摸裂镜（升级一张卡牌，失去4点最大生命）',
+        result: '镜中倒影替你挥下了锤子。卡牌焕然一新，而你的生命被镜面永久割去一角。',
+        available: run => run.deck.some(card => !card.upgraded) && run.maxHp > 4,
+        cardAction: 'upgrade',
+        apply: run => {
+          run.maxHp = Math.max(1, run.maxHp - 4);
+          run.hp = Math.min(run.hp, run.maxHp);
+        },
+      },
+      {
+        text: '凝视完整的自己（回复12生命）',
+        result: '你从碎片中找回了自己的轮廓，心跳也重新变得稳定。',
+        apply: run => run.heal(12),
+      },
+      {
+        text: '砸碎最后一面镜子',
+        result: '镜片落地，回廊恢复了寂静。',
+        apply: () => {},
+      },
+    ],
+  },
+  {
+    id: 'wanderingAlchemist', name: '流浪炼金师',
+    desc: '一个背着玻璃罐的炼金师从阴影中钻出来。罐中液体五光十色，他却只盯着你的钱袋和伤口。',
+    choices: [
+      {
+        text: '花35金币购买药水',
+        result: '炼金师打了个响指，一支随机药水落入你的掌心。',
+        available: run => run.gold >= 35 && run.potions.length < 3,
+        apply: (run, rng) => {
+          run.gold -= 35;
+          run.addPotion(rng.pick(Object.keys(POTIONS)));
+        },
+      },
+      {
+        text: '以10生命交换药水',
+        result: '炼金师抽走一缕生命力，递来一支冒着气泡的药水。',
+        available: run => run.hp > 10 && run.potions.length < 3,
+        apply: (run, rng) => {
+          run.damage(10);
+          run.addPotion(rng.pick(Object.keys(POTIONS)));
+        },
+      },
+      {
+        text: '谢绝他的好意',
+        result: '炼金师耸耸肩，带着满袋玻璃瓶消失在雾里。',
+        apply: () => {},
+      },
+    ],
+  },
+  {
+    id: 'moonlitWell', name: '月影井',
+    desc: '井口映着一轮不属于地底的月亮。井水中漂着银色花瓣，远处传来钟声，却找不到钟楼。',
+    choices: [
+      {
+        text: '投入20金币许愿（回复25%最大生命）',
+        result: '金币沉入井底，月光沿着你的血管流动，疲惫一扫而空。',
+        available: run => run.gold >= 20,
+        apply: run => {
+          run.gold -= 20;
+          run.heal(Math.floor(run.maxHp * 0.25));
+        },
+      },
+      {
+        text: '饮下月光（最大生命-5，获得随机遗物）',
+        result: '冰冷的月光灌入胸口。你变得更强，也被永远烙上了井底的印记。',
+        available: run => run.maxHp > 5 && availableRewardRelics(run.relics).length > 0,
+        apply: (run, rng) => {
+          run.maxHp = Math.max(1, run.maxHp - 5);
+          run.hp = Math.min(run.hp, run.maxHp);
+          run.addRelic(rng.pick(availableRewardRelics(run.relics)));
+        },
+      },
+      {
+        text: '离开井边',
+        result: '你没有回应井底的月亮，钟声也随脚步渐渐远去。',
         apply: () => {},
       },
     ],

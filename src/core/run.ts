@@ -5,7 +5,58 @@ import { CHARACTERS, DEFAULT_CHARACTER_ID, isCharacterId } from '../data/charact
 import { RELICS } from '../data/relics';
 
 const SAVE_KEY = 'pixelspire_save';
-export const SAVE_VERSION = 2;
+
+function isValidNodePath(path: number[], map: GameMap, currentNode: number): boolean {
+  if (currentNode < 0) return path.length === 0;
+  if (path.length === 0 || path.at(-1) !== currentNode) return false;
+  const byId = new Map(map.nodes.map(node => [node.id, node]));
+  const seen = new Set<number>();
+  for (let i = 0; i < path.length; i++) {
+    const id = path[i]!;
+    const node = byId.get(id);
+    if (!node || seen.has(id)) return false;
+    seen.add(id);
+    if (i > 0) {
+      const previous = byId.get(path[i - 1]!);
+      if (!previous?.next.includes(id)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * 旧存档没有真实路线信息。仅当目标节点只有一条完整来路时自动恢复；
+ * 若存在多条可能路线，则只保留当前位置，避免绘制一条玩家没有走过的假路线。
+ */
+function uniquePathToCurrent(map: GameMap, currentNode: number): number[] | null {
+  const byId = new Map(map.nodes.map(node => [node.id, node]));
+  if (!byId.has(currentNode)) return null;
+  const matches: number[][] = [];
+  const visit = (id: number, path: number[]): void => {
+    if (matches.length > 1) return;
+    const nextPath = [...path, id];
+    if (id === currentNode) {
+      matches.push(nextPath);
+      return;
+    }
+    const node = byId.get(id);
+    if (!node) return;
+    for (const nextId of node.next) visit(nextId, nextPath);
+  };
+  for (const start of map.nodes.filter(node => node.row === 0)) visit(start.id, []);
+  return matches.length === 1 ? matches[0]! : null;
+}
+
+function restoreNodePath(raw: unknown, map: GameMap, currentNode: number): number[] {
+  if (currentNode < 0) return [];
+  if (Array.isArray(raw) && raw.every(id => Number.isInteger(id))) {
+    const path = raw as number[];
+    if (isValidNodePath(path, map, currentNode)) return [...path];
+  }
+  return uniquePathToCurrent(map, currentNode) ?? (map.nodes.some(node => node.id === currentNode) ? [currentNode] : []);
+}
+
+export const SAVE_VERSION = 3;
 
 export class RunState implements RunLike {
   saveVersion = SAVE_VERSION;
@@ -18,6 +69,7 @@ export class RunState implements RunLike {
   potions: string[] = [];
   map: GameMap = { nodes: [], rows: 0 };
   currentNode = -1;
+  nodePath: number[] = [];
   seed = 0;
   floor = 0;
   seenEvents?: string[];
@@ -51,6 +103,7 @@ export class RunState implements RunLike {
     if (!this.availableNodes().includes(nodeId)) throw new Error(`moveTo: 节点 ${nodeId} 不可达（当前 ${this.currentNode}）`);
     const node = this.map.nodes.find(n => n.id === nodeId)!;
     this.currentNode = nodeId;
+    this.nodePath.push(nodeId);
     this.floor = node.row + 1;
   }
 
@@ -82,6 +135,7 @@ export class RunState implements RunLike {
       r.relics = Array.isArray(data.relics) ? data.relics : [];
       r.potions = Array.isArray(data.potions) ? data.potions : [];
       r.map = data.map && Array.isArray(data.map.nodes) ? data.map : { nodes: [], rows: 0 };
+      r.nodePath = restoreNodePath((data as { nodePath?: unknown }).nodePath, r.map, r.currentNode);
       r.uidCounter = Math.max(Number((data as { uidCounter?: number }).uidCounter) || 0, ...r.deck.map(c => c.uid), 0);
       r.save();
       return r;

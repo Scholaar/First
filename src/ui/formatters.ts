@@ -1,4 +1,7 @@
-import type { ActionBlockReason, CardDef, CardInstance, CharacterDef, Intent } from '../core/types';
+import type { ActionBlockReason, CardDef, CardInstance, CharacterDef, Intent, RunLike } from '../core/types';
+import { CARDS } from '../data/cards';
+import { RELICS } from '../data/relics';
+import { POTIONS } from '../data/potions';
 
 export function formatCardDescription(card: CardInstance, def: CardDef): string {
   let text = def.desc;
@@ -30,4 +33,72 @@ export function actionBlockReasonText(reason?: ActionBlockReason): string {
     requiresPoison: '目标没有中毒', requiresBurn: '目标没有灼烧',
   };
   return reason ? texts[reason] ?? '当前不可用' : '';
+}
+
+export interface EventRunSnapshot {
+  hp: number;
+  maxHp: number;
+  gold: number;
+  deck: CardInstance[];
+  relics: string[];
+  potions: string[];
+}
+
+export function snapshotEventRun(run: RunLike): EventRunSnapshot {
+  return {
+    hp: run.hp,
+    maxHp: run.maxHp,
+    gold: run.gold,
+    deck: run.deck.map(card => ({ ...card })),
+    relics: [...run.relics],
+    potions: [...run.potions],
+  };
+}
+
+function addedMultiset(before: string[], after: string[]): string[] {
+  const remaining = new Map<string, number>();
+  for (const id of before) remaining.set(id, (remaining.get(id) ?? 0) + 1);
+  return after.filter(id => {
+    const count = remaining.get(id) ?? 0;
+    if (count <= 0) return true;
+    remaining.set(id, count - 1);
+    return false;
+  });
+}
+
+/** 将事件前后的状态差异转换为玩家可读的明确结算信息。 */
+export function formatEventOutcome(before: EventRunSnapshot, after: EventRunSnapshot): string[] {
+  const details: string[] = [];
+  const maxHpDelta = after.maxHp - before.maxHp;
+  const hpDelta = after.hp - before.hp;
+  const goldDelta = after.gold - before.gold;
+
+  if (maxHpDelta > 0) details.push(`最大生命提高${maxHpDelta}点`);
+  if (maxHpDelta < 0) details.push(`最大生命降低${-maxHpDelta}点`);
+  if (hpDelta > 0) details.push(`回复${hpDelta}点生命`);
+  if (hpDelta < 0) details.push(`失去${-hpDelta}点生命`);
+  if (goldDelta > 0) details.push(`获得${goldDelta}金币`);
+  if (goldDelta < 0) details.push(`失去${-goldDelta}金币`);
+
+  const beforeCards = new Map(before.deck.map(card => [card.uid, card]));
+  const afterCards = new Map(after.deck.map(card => [card.uid, card]));
+  for (const card of after.deck) {
+    if (!beforeCards.has(card.uid)) details.push(`获得卡牌「${CARDS[card.defId]?.name ?? card.defId}」`);
+    else if (!beforeCards.get(card.uid)!.upgraded && card.upgraded) details.push(`升级卡牌「${CARDS[card.defId]?.name ?? card.defId}」`);
+  }
+  for (const card of before.deck) {
+    if (!afterCards.has(card.uid)) details.push(`移除卡牌「${CARDS[card.defId]?.name ?? card.defId}」`);
+  }
+
+  for (const id of addedMultiset(before.relics, after.relics)) details.push(`获得遗物「${RELICS[id]?.name ?? id}」`);
+  for (const id of addedMultiset(after.relics, before.relics)) details.push(`失去遗物「${RELICS[id]?.name ?? id}」`);
+  for (const id of addedMultiset(before.potions, after.potions)) details.push(`获得药水「${POTIONS[id]?.name ?? id}」`);
+  for (const id of addedMultiset(after.potions, before.potions)) details.push(`失去药水「${POTIONS[id]?.name ?? id}」`);
+
+  return details;
+}
+
+export function formatEventResult(narrative: string, before: EventRunSnapshot, after: EventRunSnapshot): string {
+  const outcome = formatEventOutcome(before, after);
+  return outcome.length > 0 ? `${narrative}\n结算：${outcome.join('；')}` : narrative;
 }

@@ -499,6 +499,147 @@ const EVENT_ILLUS: Record<string, EventPainter> = {
     ring(p, 129, 47, 24, PAL.purple2, -Math.PI * 0.45, Math.PI * 0.4);
     spark(p, 80, 9, PAL.gold3);
   },
+
+  forbiddenLibrary(p) {
+    bands(p, PAL.bgDark, PAL.shadow, PAL.stone1, 24, 70);
+    glow(p, 80, 52, 43, 31, PAL.purple2, 4);
+    // 书架与被锁住的禁书。
+    for (const x of [8, 30, 112, 136]) {
+      p.rect(x, 15, 16, 52, PAL.bronze);
+      p.rect(x + 2, 18, 12, 46, PAL.shadow);
+      for (let y = 20; y < 62; y += 10) {
+        p.rect(x + 3, y, 3, 8, PAL.red1);
+        p.rect(x + 7, y + 1, 3, 7, PAL.blue1);
+        p.rect(x + 11, y, 2, 8, PAL.gold1);
+      }
+    }
+    // 中央悬浮展开的书。
+    p.rect(54, 49, 24, 17, PAL.white);
+    p.rect(82, 49, 24, 17, PAL.white);
+    p.rect(57, 52, 19, 11, PAL.gray3);
+    p.rect(84, 52, 19, 11, PAL.gray3);
+    strokeLine(p, 80, 47, 80, 68, PAL.gold2, 1);
+    for (let y = 53; y <= 61; y += 4) {
+      strokeLine(p, 60, y, 73, y, PAL.purple1);
+      strokeLine(p, 87, y, 100, y, PAL.purple1);
+    }
+    // 铁链从上方锁住书脊。
+    for (let y = 4; y < 47; y += 6) {
+      ring(p, 80, y, 3, PAL.silver);
+    }
+    spark(p, 47, 35, PAL.purple3);
+    spark(p, 113, 33, PAL.gold3);
+  },
+
+  boneCollector(p) {
+    bands(p, PAL.bgDark, PAL.stone1, PAL.shadow, 25, 68);
+    caveBricks(p, 7, 58, PAL.gray1);
+    stoneFloor(p, 67, PAL.stone2, PAL.gray1);
+    glow(p, 82, 42, 38, 30, PAL.green1, 4);
+    // 骨匠的鹿角面具与长袍。
+    p.rect(65, 24, 31, 18, PAL.white);
+    p.rect(69, 28, 23, 18, PAL.silver);
+    p.rect(72, 32, 5, 4, PAL.black);
+    p.rect(85, 32, 5, 4, PAL.black);
+    p.rect(79, 38, 4, 7, PAL.black);
+    strokeLine(p, 68, 28, 57, 13, PAL.white, 1);
+    strokeLine(p, 58, 14, 52, 8, PAL.white, 1);
+    strokeLine(p, 58, 14, 49, 16, PAL.white, 1);
+    strokeLine(p, 93, 28, 104, 13, PAL.white, 1);
+    strokeLine(p, 103, 14, 109, 8, PAL.white, 1);
+    strokeLine(p, 103, 14, 112, 16, PAL.white, 1);
+    p.rect(61, 45, 40, 32, PAL.green1);
+    p.rect(67, 43, 28, 6, PAL.shadow);
+    // 编号骨片与金币袋。
+    for (const [x, y, angle] of [[19, 74, 0], [34, 82, 1], [125, 76, 0], [139, 83, 1]] as const) {
+      if (angle === 0) strokeLine(p, x - 7, y, x + 7, y, PAL.white, 2);
+      else strokeLine(p, x - 5, y + 5, x + 5, y - 5, PAL.white, 2);
+      disc(p, x - 8, y, 3, PAL.silver);
+      disc(p, x + 8, y, 3, PAL.silver);
+    }
+    p.rect(111, 53, 24, 20, PAL.bronze);
+    p.rect(115, 49, 16, 7, PAL.gold2);
+    disc(p, 118, 62, 3, PAL.gold3);
+    disc(p, 127, 65, 3, PAL.gold2);
+  },
+
+  shatteredMirror(p) {
+    bands(p, PAL.bgDark, PAL.blue1, PAL.stone1, 22, 69);
+    glow(p, 80, 43, 52, 36, PAL.blue3, 5);
+    // 高镜框。
+    p.rect(48, 8, 64, 70, PAL.gold1);
+    p.rect(52, 12, 56, 62, PAL.blue2);
+    p.rect(55, 15, 50, 56, PAL.shadow);
+    // 裂纹把镜面切成许多不规则碎片。
+    strokeLine(p, 80, 15, 78, 70, PAL.white);
+    strokeLine(p, 80, 33, 58, 20, PAL.white);
+    strokeLine(p, 79, 39, 103, 24, PAL.silver);
+    strokeLine(p, 79, 45, 57, 57, PAL.blue3);
+    strokeLine(p, 79, 51, 101, 68, PAL.white);
+    strokeLine(p, 69, 38, 58, 45, PAL.silver);
+    strokeLine(p, 90, 40, 103, 47, PAL.blue3);
+    // 镜中空手倒影。
+    disc(p, 80, 29, 7, PAL.gray3);
+    p.rect(74, 36, 12, 22, PAL.purple1);
+    strokeLine(p, 74, 40, 64, 53, PAL.gray3, 1);
+    strokeLine(p, 86, 40, 96, 53, PAL.gray3, 1);
+    // 地上的碎镜反光。
+    for (const [x, y] of [[22, 78], [37, 72], [120, 75], [139, 81]] as const) {
+      strokeLine(p, x - 7, y + 3, x, y - 3, PAL.blue3);
+      strokeLine(p, x, y - 3, x + 8, y + 2, PAL.white);
+      strokeLine(p, x + 8, y + 2, x - 7, y + 3, PAL.silver);
+    }
+  },
+
+  wanderingAlchemist(p) {
+    bands(p, PAL.bgDark, PAL.purple1, PAL.shadow, 27, 69);
+    glow(p, 79, 44, 54, 34, PAL.green2, 5);
+    stoneFloor(p, 68, PAL.stone1, PAL.gray1);
+    // 炼金师：宽帽、护目镜与装满瓶子的背架。
+    p.rect(57, 20, 47, 7, PAL.purple2);
+    p.rect(66, 12, 28, 11, PAL.purple1);
+    disc(p, 80, 35, 12, PAL.skin2);
+    p.rect(68, 31, 10, 7, PAL.gold2);
+    p.rect(82, 31, 10, 7, PAL.gold2);
+    p.rect(71, 33, 5, 3, PAL.blue3);
+    p.rect(84, 33, 5, 3, PAL.green3);
+    p.rect(63, 46, 34, 31, PAL.purple2);
+    p.rect(48, 31, 12, 39, PAL.bronze);
+    // 玻璃罐与药水瓶。
+    for (const [x, y, color] of [[18, 65, PAL.red2], [34, 76, PAL.blue3], [119, 69, PAL.green3], [141, 77, PAL.orange2]] as const) {
+      p.rect(x - 3, y - 12, 6, 5, PAL.silver);
+      p.rect(x - 6, y - 8, 12, 15, PAL.white);
+      p.rect(x - 4, y - 5, 8, 10, color);
+      p.px(x - 3, y - 4, PAL.white);
+    }
+    spark(p, 25, 30, PAL.green3);
+    spark(p, 132, 27, PAL.purple3);
+  },
+
+  moonlitWell(p) {
+    bands(p, PAL.bgDark, PAL.blue1, PAL.stone1, 29, 68);
+    glow(p, 80, 28, 55, 35, PAL.blue3, 4);
+    // 地底不应存在的月亮与垂落花瓣。
+    disc(p, 80, 22, 15, PAL.white);
+    disc(p, 86, 17, 14, PAL.blue1);
+    for (const [x, y] of [[49, 18], [112, 28], [34, 39], [128, 48], [61, 43], [99, 52]] as const) {
+      p.px(x, y, PAL.white);
+      p.px(x + 1, y + 1, PAL.blue3);
+    }
+    // 石井与银色水面。
+    p.rect(43, 57, 74, 24, PAL.stone3);
+    p.rect(48, 62, 64, 20, PAL.stone2);
+    ring(p, 80, 58, 37, PAL.silver, Math.PI, Math.PI * 2);
+    ring(p, 80, 60, 31, PAL.blue3, Math.PI, Math.PI * 2);
+    p.rect(52, 56, 56, 5, PAL.blue2);
+    strokeLine(p, 58, 58, 101, 58, PAL.white);
+    // 投入井中的金币和水面涟漪。
+    disc(p, 80, 48, 5, PAL.gold2);
+    p.px(80, 48, PAL.gold3);
+    ring(p, 80, 67, 13, PAL.blue3, 0, Math.PI * 2);
+    ring(p, 80, 68, 22, PAL.blue2, 0, Math.PI * 2);
+  },
+
 };
 
 function fallbackEvent(p: PixelCanvas): void {

@@ -10,6 +10,7 @@ import { delay } from '../engine/tween';
 import { eventIllustration } from '../art/eventArt';
 import { CardPickOverlay } from './cardPickOverlay';
 import type { EventDef, EventChoice } from '../core/types';
+import { formatEventResult, snapshotEventRun } from '../ui/formatters';
 
 // 事件场景
 export class EventScene extends Scene {
@@ -107,49 +108,61 @@ export class EventScene extends Scene {
   private buildChoices(): void {
     const startY = VH / 2 + 145;
     this.event.choices.forEach((choice, i) => {
-      const btn = this.makeChoiceButton(VW / 2, startY + i * 45, choice, () => this.onChoice(choice, i));
+      const enabled = choice.available?.(this.game.run!) ?? true;
+      const btn = this.makeChoiceButton(VW / 2, startY + i * 45, choice, enabled, () => this.onChoice(choice));
       this.choiceCtrs.push(btn);
       this.addChild(btn);
     });
   }
 
-  private async onChoice(choice: EventChoice, idx: number): Promise<void> {
+  private async onChoice(choice: EventChoice): Promise<void> {
     if (this.choiceMade) return;
+    const run = this.game.run!;
+    if (choice.available && !choice.available(run)) return;
+
     this.choiceMade = true;
     sfx('click');
 
     // Hide all choice buttons
     for (const c of this.choiceCtrs) c.visible = false;
 
-    // Show result
-    const finalResult = choice.result;
-    this.resultText.text = finalResult;
-    this.resultText.visible = true;
+    const before = snapshotEventRun(run);
+    const refreshResult = (): void => {
+      this.resultText.text = formatEventResult(choice.result, before, snapshotEventRun(run));
+      this.resultText.visible = true;
+    };
 
-    // Apply
-    const run = this.game.run!;
+    // Apply immediate event effects and show the actual reward/penalty.
     choice.apply(run, this.rng);
+    refreshResult();
     run.save();
 
-    // If 'upgrade' result: show upgrade overlay
-    if (choice.result === 'upgrade') {
-      await new Promise<void>(r => delay(1.0, r));
-      const upgradeable = run.deck.filter(c => !c.upgraded);
-      if (upgradeable.length > 0) {
+    if (choice.cardAction) {
+      await new Promise<void>(r => delay(0.7, r));
+      const cards = choice.cardAction === 'upgrade'
+        ? run.deck.filter(card => !card.upgraded)
+        : run.deck;
+      if (cards.length > 0) {
+        const isUpgrade = choice.cardAction === 'upgrade';
         const overlay = new CardPickOverlay({
-          cards: run.deck,
-          mode: 'upgrade',
-          title: '\u953b\u9020\u53f0',
-          confirmLabel: '\u786e\u8ba4\u953b\u9020',
+          cards,
+          mode: choice.cardAction,
+          title: isUpgrade ? '选择要升级的卡牌' : '选择要移除的卡牌',
+          confirmLabel: isUpgrade ? '确认升级' : '确认移除',
         });
         this.addChild(overlay);
         const selected = await overlay.promise;
         if (selected && 'uid' in selected && typeof selected.uid === 'number') {
-          run.upgradeCard(selected.uid);
+          if (isUpgrade) {
+            run.upgradeCard(selected.uid);
+            sfx('upgrade');
+          } else {
+            run.removeCard(selected.uid);
+            sfx('click');
+          }
+          refreshResult();
           run.save();
-          sfx('upgrade');
         }
-        overlay.destroy({ children: true });
       }
     }
 
@@ -162,20 +175,21 @@ export class EventScene extends Scene {
     this.addChild(confirmBtn);
   }
 
-  private makeChoiceButton(x: number, y: number, choice: EventChoice, onClick: () => void): Container {
+  private makeChoiceButton(x: number, y: number, choice: EventChoice, enabled: boolean, onClick: () => void): Container {
     const ctr = new Container();
     ctr.position.set(x, y);
     const bg = new Sprite(pixelButton(560, 36));
     bg.anchor.set(0.5);
     const text = new Text({
-      text: choice.text,
-      style: { fontSize: 15, fontFamily: 'sans-serif', fill: PAL.white, wordWrap: true, breakWords: true, wordWrapWidth: 520 },
+      text: enabled ? choice.text : `${choice.text}（条件不足）`,
+      style: { fontSize: 15, fontFamily: 'sans-serif', fill: enabled ? PAL.white : PAL.gray2, wordWrap: true, breakWords: true, wordWrapWidth: 520 },
     });
     text.anchor.set(0.5);
     ctr.addChild(bg, text);
-    ctr.eventMode = 'static';
-    ctr.cursor = 'pointer';
-    ctr.on('pointertap', onClick);
+    ctr.alpha = enabled ? 1 : 0.5;
+    ctr.eventMode = enabled ? 'static' : 'none';
+    ctr.cursor = enabled ? 'pointer' : 'default';
+    if (enabled) ctr.on('pointertap', onClick);
     return ctr;
   }
 

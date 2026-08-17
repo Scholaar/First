@@ -8,10 +8,10 @@ import { CARDS, STARTER_DECK } from './cards';
 import { ENEMIES } from './enemies';
 
 describe('数据完整性', () => {
-  it('17遗物/5药水/6事件', () => {
+  it('17遗物/5药水/11事件', () => {
     expect(Object.keys(RELICS).length).toBe(17);
     expect(Object.keys(POTIONS).length).toBe(5);
-    expect(EVENTS.length).toBe(6);
+    expect(EVENTS.length).toBe(11);
     expect(RELICS[STARTER_RELIC]).toBeDefined();
   });
   it('每个事件至少2个选项且文案非空', () => {

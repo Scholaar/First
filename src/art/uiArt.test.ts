@@ -61,8 +61,8 @@ describe('卡牌插画覆盖', () => {
 });
 
 describe('事件插画覆盖', () => {
-  it('6 个事件全部有专属插画且互不相同', () => {
-    expect(EVENTS.length).toBe(6);
+  it('11 个事件全部有专属插画且互不相同', () => {
+    expect(EVENTS.length).toBe(11);
     const sigs = new Set<string>();
     for (const event of EVENTS) {
       expect(eventIllustrationPainters[event.id], `缺少事件插画: ${event.id}`).toBeDefined();
