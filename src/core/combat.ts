@@ -1,11 +1,11 @@
 import type {
-  CardDef, CardInstance, Combatant, CombatEvent, EffectCtx, EnemyCtx, EnemyDef,
+  ActionAvailability, CardDef, CardInstance, CharacterId, Combatant, CombatEvent, EffectCtx, EnemyCtx, EnemyDef,
   EnemyMove, EnemyState, FxKind, PotionDef, RelicDef, StatusId,
 } from './types';
 import type { RNG } from './rng';
 
 export interface CombatPlayerInit {
-  hp: number; maxHp: number; deck: CardInstance[]; relics: string[]; potions: string[]; gold: number;
+  hp: number; maxHp: number; deck: CardInstance[]; relics: string[]; potions: string[]; gold: number; characterId?: CharacterId;
 }
 
 export class CombatEngine {
@@ -18,6 +18,12 @@ export class CombatEngine {
   potions: string[];
   turn = 0;
   goldStolen = 0;
+  bonusGold = 0;
+  skillCharge = 3;
+  readonly skillChargeMax = 6;
+  skillUsedThisTurn = false;
+  combo = 0;
+  focus = 0;
   over: 'win' | 'lose' | null = null;
 
   private events: CombatEvent[] = [];
@@ -27,6 +33,13 @@ export class CombatEngine {
   private relics: string[];
   // 蛇毒指环：本场战斗第一张攻击牌附加的中毒层数（start() 时按遗物聚合，触发后清零）
   private firstAttackPoison = 0;
+  private readonly characterId: CharacterId;
+  private firstBlockTriggered = false;
+  private firstSingleAttackPoisonTriggered = false;
+  private firstBurnDrawTriggered = false;
+  private poisonKillGold = 0;
+  private poisonKillGoldAwarded = false;
+  private currentFocusDiscounted = false;
 
   constructor(
     private init: CombatPlayerInit,
@@ -37,6 +50,7 @@ export class CombatEngine {
     private relicDefs: Record<string, RelicDef>,
     private potionDefs: Record<string, PotionDef> = {},
   ) {
+    this.characterId = init.characterId ?? 'knight';
     this.player = { hp: init.hp, maxHp: init.maxHp, block: 0, statuses: {}, energy: 3, maxEnergy: 3 };
     this.potions = [...init.potions];
     this.relics = [...init.relics];
@@ -59,8 +73,11 @@ export class CombatEngine {
       if (!def) continue;
       if (def.maxEnergyBonus) this.player.maxEnergy += def.maxEnergyBonus;
       if (def.firstAttackPoison) this.firstAttackPoison += def.firstAttackPoison;
+      if (def.firstPoisonKillGold) this.poisonKillGold += def.firstPoisonKillGold;
     }
     for (const rid of this.relics) this.relicDefs[rid]?.onCombatStart?.(this.makeCtx());
+    this.emit({ kind: 'skillCharge', value: this.skillCharge, max: this.skillChargeMax });
+    this.emit({ kind: 'focus', value: this.focus });
     this.startPlayerTurn();
   }
 
@@ -73,49 +90,127 @@ export class CombatEngine {
     return Math.max(0, Math.floor(amount));
   }
 
-  canPlay(uid: number): boolean {
-    if (this.over) return false;
+  cardCost(uid: number): number {
     const card = this.hand.find(c => c.uid === uid);
-    if (!card) return false;
-    const def = this.cards[card.defId];
-    if (!def) return false;
-    if (this.player.energy < this.costOf(card)) return false;
-    if (def.target === 'enemy' && !this.enemies.some(e => e.hp > 0)) return false;
-    return true;
+    return card ? this.costBreakdown(card).effective : 0;
   }
 
+  cardAvailability(uid: number, targetUid?: number): ActionAvailability {
+    if (this.over) return { ok: false, reason: 'combatOver' };
+    const card = this.hand.find(c => c.uid === uid);
+    if (!card) return { ok: false, reason: 'notInHand' };
+    const def = this.cards[card.defId];
+    if (!def) return { ok: false, reason: 'notInHand' };
+    if (this.player.energy < this.costBreakdown(card).effective) return { ok: false, reason: 'energy' };
+    if (def.target === 'enemy') {
+      const living = this.enemies.filter(e => e.hp > 0);
+      if (living.length === 0) return { ok: false, reason: 'noEnemy' };
+      if (targetUid !== undefined && !living.some(e => e.uid === targetUid)) return { ok: false, reason: 'invalidTarget' };
+    }
+    return { ok: true };
+  }
+
+  canPlay(uid: number): boolean { return this.cardAvailability(uid).ok; }
+
   playCard(uid: number, targetUid?: number): boolean {
-    if (!this.canPlay(uid)) return false;
+    const availability = this.cardAvailability(uid, targetUid);
+    if (!availability.ok) return false;
     const card = this.hand.find(c => c.uid === uid)!;
     const def = this.cards[card.defId];
-    if (def.target === 'enemy') {
-      const t = targetUid !== undefined ? this.enemies.find(e => e.uid === targetUid) : undefined;
-      if (!t || t.hp <= 0) return false;
-    }
-    this.player.energy -= this.costOf(card);
+    if (def.target === 'enemy' && targetUid === undefined) return false;
+    const cost = this.costBreakdown(card);
+    this.player.energy -= cost.effective;
+    this.currentFocusDiscounted = cost.focusDiscount > 0;
     this.emit({ kind: 'energy', value: this.player.energy });
+    if (def.type === 'attack') {
+      this.combo++;
+      this.emit({ kind: 'combo', value: this.combo });
+    }
     this.hand = this.hand.filter(c => c.uid !== uid);
     this.emit({ kind: 'playCard', card, targetUid });
     def.play(this.makeCtx(targetUid, card));
-    // 蛇毒指环：本场战斗第一张攻击牌附加中毒（单体攻击→打出目标；群体攻击→所有存活敌人）
+
+    if (this.characterId === 'assassin' && def.type === 'attack' && def.target === 'enemy' && targetUid !== undefined && !this.firstSingleAttackPoisonTriggered) {
+      const target = this.enemies.find(e => e.uid === targetUid);
+      if (target && target.hp > 0) {
+        this.firstSingleAttackPoisonTriggered = true;
+        this.addPlayerStatusToEnemy(target, 'poison', 2);
+        this.emit({ kind: 'characterPassive', characterId: this.characterId, targetUid });
+      }
+    }
+
     if (def.type === 'attack' && this.firstAttackPoison > 0) {
       const n = this.firstAttackPoison;
       this.firstAttackPoison = 0;
-      if (def.target === 'allEnemies') {
-        for (const e of this.enemies) if (e.hp > 0) this.addStatus(e, e.uid, 'poison', n);
-      } else {
+      if (def.target === 'enemy' && targetUid !== undefined) {
         const t = this.enemies.find(e => e.uid === targetUid);
-        if (t && t.hp > 0) this.addStatus(t, t.uid, 'poison', n);
+        if (t && t.hp > 0) this.addPlayerStatusToEnemy(t, 'poison', n);
+      } else if (def.target === 'allEnemies') {
+        for (const t of this.enemies) if (t.hp > 0) this.addPlayerStatusToEnemy(t, 'poison', n);
       }
     }
+
+    if (!def.preservesFocus && this.focus > 0) {
+      this.focus = 0;
+      this.emit({ kind: 'focus', value: this.focus });
+    }
+    this.skillCharge = Math.min(this.skillChargeMax, this.skillCharge + 1);
+    this.emit({ kind: 'skillCharge', value: this.skillCharge, max: this.skillChargeMax });
+    this.currentFocusDiscounted = false;
+
     if (def.type === 'power') {
-      // 能力牌：打出后直接移除，不进任何牌堆
+      // Powers leave combat after resolving.
     } else if (def.exhaust && !(card.upgraded && def.noExhaustWhenUpgraded)) {
       this.exhaustPile.push(card);
       this.emit({ kind: 'exhaust', card });
     } else {
       this.discardPile.push(card);
       this.emit({ kind: 'discard', card });
+    }
+    return true;
+  }
+
+  skillAvailability(targetUid?: number): ActionAvailability {
+    if (this.over) return { ok: false, reason: 'combatOver' };
+    if (this.skillCharge < this.skillChargeMax) return { ok: false, reason: 'skillCharge' };
+    if (this.skillUsedThisTurn) return { ok: false, reason: 'skillUsed' };
+    if (this.characterId === 'knight') return { ok: true };
+    const living = this.enemies.filter(e => e.hp > 0);
+    if (living.length === 0) return { ok: false, reason: 'noEnemy' };
+    if (targetUid === undefined) {
+      const hasLegal = this.characterId === 'assassin'
+        ? living.some(e => (e.statuses.poison ?? 0) > 0)
+        : living.some(e => (e.statuses.burn ?? 0) > 0);
+      return hasLegal ? { ok: true } : { ok: false, reason: this.characterId === 'assassin' ? 'requiresPoison' : 'requiresBurn' };
+    }
+    const target = living.find(e => e.uid === targetUid);
+    if (!target) return { ok: false, reason: 'invalidTarget' };
+    if (this.characterId === 'assassin' && !(target.statuses.poison ?? 0)) return { ok: false, reason: 'requiresPoison' };
+    if (this.characterId === 'mage' && !(target.statuses.burn ?? 0)) return { ok: false, reason: 'requiresBurn' };
+    return { ok: true };
+  }
+
+  useCharacterSkill(targetUid?: number): boolean {
+    if (!this.skillAvailability(targetUid).ok) return false;
+    this.skillCharge = 0;
+    this.skillUsedThisTurn = true;
+    this.emit({ kind: 'skillCharge', value: 0, max: this.skillChargeMax });
+    const skillId = this.characterId === 'knight' ? 'warCry' : this.characterId === 'assassin' ? 'poisonCatalyst' : 'burnDetonate';
+    this.emit({ kind: 'characterSkill', characterId: this.characterId, skillId, targetUid });
+    if (this.characterId === 'knight') {
+      this.gainPlayerBlock(12);
+      this.player.energy += 1;
+      this.emit({ kind: 'energy', value: this.player.energy });
+      return true;
+    }
+    const target = this.enemies.find(e => e.uid === targetUid)!;
+    if (this.characterId === 'assassin') {
+      this.loseHp(target, target.uid, target.statuses.poison ?? 0, 'poison');
+    } else {
+      const burn = target.statuses.burn ?? 0;
+      delete target.statuses.burn;
+      this.emit({ kind: 'status', target: target.uid, status: 'burn', amount: -burn, total: 0 });
+      this.loseHp(target, target.uid, burn * 2, 'fire');
     }
     return true;
   }
@@ -163,9 +258,12 @@ export class CombatEngine {
 
   private emit(ev: CombatEvent): void { this.events.push(ev); }
 
-  private costOf(card: CardInstance): number {
+  private costBreakdown(card: CardInstance): { base: number; effective: number; focusDiscount: number } {
     const def = this.cards[card.defId];
-    return card.upgraded && def.upCost !== undefined ? def.upCost : def.cost;
+    const base = card.upgraded && def.upCost !== undefined ? def.upCost : def.cost;
+    if (def.preservesFocus) return { base, effective: base, focusDiscount: 0 };
+    const effective = Math.max(0, base - this.focus);
+    return { base, effective, focusDiscount: base - effective };
   }
 
   private spawn(defId: string, initial = false): EnemyState {
@@ -214,6 +312,12 @@ export class CombatEngine {
 
   private startPlayerTurn(): void {
     this.turn++;
+    this.skillUsedThisTurn = false;
+    this.combo = 0;
+    this.firstBlockTriggered = false;
+    this.firstSingleAttackPoisonTriggered = false;
+    this.firstBurnDrawTriggered = false;
+    this.emit({ kind: 'combo', value: 0 });
     this.emit({ kind: 'turnStart', who: 'player', turn: this.turn });
     if (this.player.block > 0 && !this.player.statuses.barricade) { // 街垒：不清格挡
       this.player.block = 0;
@@ -275,18 +379,14 @@ export class CombatEngine {
         }
         return total;
       },
-      gainBlock: (amount) => {
-        const total = amount + (this.player.statuses.dexterity ?? 0);
-        this.player.block += Math.max(0, total);
-        this.emit({ kind: 'block', target: 'player', amount: Math.max(0, total), total: this.player.block });
-      },
+      gainBlock: (amount) => this.gainPlayerBlock(amount + (this.player.statuses.dexterity ?? 0)),
       applyStatus: (target, st, amount) => {
         if (target === 'player') this.addStatus(this.player, 'player', st, amount);
         else if (target === 'all') {
-          for (const e of this.enemies) if (e.hp > 0) this.addStatus(e, e.uid, st, amount);
+          for (const e of this.enemies) if (e.hp > 0) this.addPlayerStatusToEnemy(e, st, amount);
         } else {
           const e = this.enemies.find(x => x.uid === target);
-          if (e && e.hp > 0) this.addStatus(e, e.uid, st, amount);
+          if (e && e.hp > 0) this.addPlayerStatusToEnemy(e, st, amount);
         }
       },
       draw: (n) => this.draw(n),
@@ -327,6 +427,17 @@ export class CombatEngine {
         const e = this.enemies.find(x => x.uid === uid);
         return !e || e.hp <= 0;
       },
+      targetStatus: (st) => {
+        const e = targetUid === undefined ? undefined : this.enemies.find(x => x.uid === targetUid);
+        return e?.statuses[st] ?? 0;
+      },
+      comboValue: () => this.combo,
+      gainFocus: (amount) => {
+        if (amount <= 0) return;
+        this.focus += amount;
+        this.emit({ kind: 'focus', value: this.focus });
+      },
+      wasFocusDiscounted: () => this.currentFocusDiscounted,
     };
   }
 
@@ -366,6 +477,28 @@ export class CombatEngine {
       },
       heal: (n) => this.heal(enemy, enemy.uid, n),
     };
+  }
+
+  private gainPlayerBlock(amount: number): void {
+    let gained = Math.max(0, amount);
+    if (gained <= 0) return;
+    if (this.characterId === 'knight' && !this.firstBlockTriggered) {
+      this.firstBlockTriggered = true;
+      gained += 2;
+      this.emit({ kind: 'characterPassive', characterId: this.characterId });
+    }
+    this.player.block += gained;
+    this.emit({ kind: 'block', target: 'player', amount: gained, total: this.player.block });
+  }
+
+  private addPlayerStatusToEnemy(enemy: EnemyState, st: StatusId, amount: number): void {
+    const before = enemy.statuses[st] ?? 0;
+    this.addStatus(enemy, enemy.uid, st, amount);
+    if (this.characterId === 'mage' && st === 'burn' && amount > 0 && enemy.hp > 0 && (enemy.statuses[st] ?? 0) > before && !this.firstBurnDrawTriggered) {
+      this.firstBurnDrawTriggered = true;
+      this.emit({ kind: 'characterPassive', characterId: this.characterId, targetUid: enemy.uid });
+      this.draw(1);
+    }
   }
 
   private addStatus(who: Combatant, ref: 'player' | number, st: StatusId, amount: number): void {
@@ -434,6 +567,11 @@ export class CombatEngine {
       // moves 里仍有记录说明尚未发过 die，保证 die 只发一次
       if (this.moves.has(enemy.uid)) {
         this.moves.delete(enemy.uid);
+        if (!this.poisonKillGoldAwarded && this.poisonKillGold > 0 && (enemy.statuses.poison ?? 0) > 0) {
+          this.poisonKillGoldAwarded = true;
+          this.bonusGold += this.poisonKillGold;
+          this.emit({ kind: 'goldGained', amount: this.poisonKillGold, total: this.bonusGold });
+        }
         this.emit({ kind: 'die', uid: enemy.uid });
       }
       if (this.enemies.every(e => e.hp <= 0)) {
@@ -511,8 +649,11 @@ export class CombatEngine {
     }
     // 金属化：回合结束获得等量格挡
     if (st.metallicize && who.hp > 0) {
-      who.block += st.metallicize;
-      this.emit({ kind: 'block', target: ref, amount: st.metallicize, total: who.block });
+      if (who === this.player) this.gainPlayerBlock(st.metallicize);
+      else {
+        who.block += st.metallicize;
+        this.emit({ kind: 'block', target: ref, amount: st.metallicize, total: who.block });
+      }
     }
   }
 }

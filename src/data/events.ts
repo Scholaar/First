@@ -1,10 +1,7 @@
 import type { EventDef } from '../core/types';
-import { CARDS } from './cards';
-import { RELICS } from './relics';
+import { eligibleCardIds } from './cards';
+import { availableRewardRelics } from './relics';
 import { POTIONS } from './potions';
-
-// 稀有卡池（诅咒祭坛用）：直接按稀有度过滤，保证"随机获得1张稀有卡"语义
-const RARE_CARDS = Object.values(CARDS).filter(c => c.rarity === 'rare').map(c => c.id);
 
 // 6 个事件。choice.result 为结算后展示的中文文案；
 // forge 的升级选项 result 固定为 'upgrade'，事件场景识别后跳转选卡升级界面。
@@ -37,7 +34,7 @@ export const EVENTS: EventDef[] = [
         result: '鲜血渗入沟槽，祭坛震颤着吐出一张闪烁着微光的卡牌。',
         apply: (run, rng) => {
           run.damage(7);
-          run.addCard(rng.pick(RARE_CARDS));
+          run.addCard(rng.pick(eligibleCardIds(run.characterId, 'rare')));
         },
       },
       {
@@ -112,7 +109,7 @@ export const EVENTS: EventDef[] = [
         result: '你屏住呼吸，掀开了箱盖……',
         apply: (run, rng) => {
           if (rng.next() < 0.6) {
-            const avail = Object.keys(RELICS).filter(id => !run.relics.includes(id));
+            const avail = availableRewardRelics(run.relics);
             if (avail.length > 0) run.addRelic(rng.pick(avail));
           } else {
             run.damage(12);

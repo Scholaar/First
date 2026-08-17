@@ -2,17 +2,17 @@ import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { Scene } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { heroSprites, enemySprites, type UnitSprites } from '../art/sprites';
+import { characterSprites, enemySprites, type UnitSprites } from '../art/sprites';
 import { cardIllustration } from '../art/cardArt';
 import {
   cardFrame, energyOrb, intentIcon, statusIcon, nodeIcon, relicIcon, potionIcon,
-  pixelButton, pixelPanel, heroPortrait, combatBackground, mapBackground,
+  pixelButton, pixelPanel, characterPortrait, combatBackground, mapBackground,
   ILLUS_WINDOW, FRAME_W,
 } from '../art/uiArt';
 import { CARDS } from '../data/cards';
 import { RELICS } from '../data/relics';
 import { POTIONS } from '../data/potions';
-import type { CardType, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
+import type { CardType, CharacterId, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
 import { FxLayer } from '../fx/effects';
 import { showBanner } from '../fx/banner';
 
@@ -32,17 +32,19 @@ const ROW_A = 340;
 const ROW_B = 810;
 
 const CELLS: Cell[] = [
-  { id: 'hero', name: '灰烬骑士', cx: 133, baseline: ROW_A },
-  { id: 'slime', name: '腐液史莱姆', cx: 400, baseline: ROW_A },
-  { id: 'slimeSmall', name: '小史莱姆', cx: 666, baseline: ROW_A },
-  { id: 'bandit', name: '地穴盗贼', cx: 933, baseline: ROW_A },
-  { id: 'cultist', name: '暗誓狂信徒', cx: 1200, baseline: ROW_A },
-  { id: 'mushroom', name: '孢子蘑菇怪', cx: 1466, baseline: ROW_A },
-  { id: 'skeleton', name: '白骨卫兵', cx: 160, baseline: ROW_B },
-  { id: 'bats', name: '嗜血蝠群', cx: 480, baseline: ROW_B },
-  { id: 'stoneGuard', name: '石像守卫', cx: 800, baseline: ROW_B },
-  { id: 'bloodMage', name: '血法师', cx: 1120, baseline: ROW_B },
-  { id: 'abyssLord', name: '深渊主宰', cx: 1440, baseline: ROW_B },
+  { id: 'knight', name: '灰烬骑士', cx: 130, baseline: ROW_A },
+  { id: 'assassin', name: '蛇影刺客', cx: 390, baseline: ROW_A },
+  { id: 'mage', name: '烬火秘法师', cx: 650, baseline: ROW_A },
+  { id: 'slime', name: '腐液史莱姆', cx: 910, baseline: ROW_A },
+  { id: 'bandit', name: '地穴盗贼', cx: 1170, baseline: ROW_A },
+  { id: 'cultist', name: '暗誓狂信徒', cx: 1430, baseline: ROW_A },
+  { id: 'slimeSmall', name: '小史莱姆', cx: 110, baseline: ROW_B },
+  { id: 'mushroom', name: '孢子蘑菇怪', cx: 340, baseline: ROW_B },
+  { id: 'skeleton', name: '白骨卫兵', cx: 570, baseline: ROW_B },
+  { id: 'bats', name: '嗜血蝠群', cx: 800, baseline: ROW_B },
+  { id: 'stoneGuard', name: '石像守卫', cx: 1030, baseline: ROW_B },
+  { id: 'bloodMage', name: '血法师', cx: 1260, baseline: ROW_B },
+  { id: 'abyssLord', name: '深渊主宰', cx: 1490, baseline: ROW_B },
 ];
 
 const RARITIES: Rarity[] = ['common', 'uncommon', 'rare'];
@@ -76,11 +78,7 @@ export class GalleryScene extends Scene {
   private fxCounter!: Text;
   private floatKindIdx = 0;
   private bannerIdx = 0;
-  private onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'ArrowLeft') this.flip(-1);
-    else if (e.key === 'ArrowRight') this.flip(1);
-    else if (this.page === 3) this.triggerFx(e.key);
-  };
+
 
   onEnter(): void {
     this.addChild(new Graphics().rect(0, 0, VW, VH).fill(PAL.bgDark));
@@ -99,13 +97,9 @@ export class GalleryScene extends Scene {
     this.addPageButton(VW / 2 - 350, VH - 26, '← 上一页', () => this.flip(-1));
     this.addPageButton(VW / 2 + 350, VH - 26, '下一页 →', () => this.flip(1));
 
-    window.addEventListener('keydown', this.onKey);
     this.show(0);
   }
 
-  onExit(): void {
-    window.removeEventListener('keydown', this.onKey);
-  }
 
   private flip(d: number): void {
     this.show((this.page + d + this.pages.length) % this.pages.length);
@@ -115,7 +109,7 @@ export class GalleryScene extends Scene {
     this.page = i;
     this.pages.forEach((pg, k) => (pg.visible = k === i));
     const names = ['单位精灵', '卡框与合成卡', '图标与界面元素', '特效试验场'];
-    this.pageLabel.text = `第 ${i + 1}/${this.pages.length} 页 · ${names[i]}（← → 翻页）`;
+    this.pageLabel.text = `第 ${i + 1}/${this.pages.length} 页 · ${names[i]}（使用下方鼠标按钮翻页）`;
   }
 
   private addPageButton(cx: number, cy: number, label: string, onTap: () => void): void {
@@ -181,7 +175,7 @@ export class GalleryScene extends Scene {
     pg.addChild(floors);
 
     for (const cell of CELLS) {
-      const unit: UnitSprites = cell.id === 'hero' ? heroSprites() : enemySprites(cell.id);
+      const unit: UnitSprites = ['knight', 'assassin', 'mage'].includes(cell.id) ? characterSprites(cell.id as CharacterId) : enemySprites(cell.id);
       const sp = new Sprite(unit.idle);
       sp.anchor.set(0.5, 1);
       sp.scale.set(unit.scale);
@@ -321,7 +315,7 @@ export class GalleryScene extends Scene {
       return s;
     }, '能量球', 700, 496);
     this.icon(pg, () => {
-      const s = new Sprite(heroPortrait());
+      const s = new Sprite(characterPortrait('knight'));
       s.scale.set(3);
       return s;
     }, '头像', 810, 496);

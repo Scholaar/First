@@ -2,7 +2,8 @@ import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Scene, type Game } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { pixelButton, pixelPanel } from '../art/uiArt';
+import { characterPortrait, pixelButton, pixelPanel } from '../art/uiArt';
+import { CHARACTERS } from '../data/characters';
 import { ParticleSystem } from '../engine/particles';
 import { sfx } from '../engine/audio';
 import { tweenAsync, delay } from '../engine/tween';
@@ -111,6 +112,10 @@ export class GameOverScene extends Scene {
 
   private buildUi(): void {
     const run = this.game.run!;
+    const portrait = new Sprite(characterPortrait(run.characterId));
+    portrait.anchor.set(0.5); portrait.scale.set(3); portrait.position.set(VW / 2, 115); this.addChild(portrait);
+    const characterName = new Text({ text: CHARACTERS[run.characterId].name, style: { fontSize: 24, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.gold3 } });
+    characterName.anchor.set(0.5); characterName.position.set(VW / 2, 180); this.addChild(characterName);
 
     if (this.win) {
       sfx('win');

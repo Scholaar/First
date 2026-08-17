@@ -5,7 +5,7 @@ import { PAL } from '../art/palette';
 import { pixelButton, pixelPanel, relicIcon, potionIcon, cardFrame, ILLUS_WINDOW, NAME_BAR, DESC_AREA, FRAME_W, FRAME_H, COST_GEM } from '../art/uiArt';
 import { cardIllustration } from '../art/cardArt';
 import { CARDS, cardPool } from '../data/cards';
-import { RELICS } from '../data/relics';
+import { RELICS, availableRewardRelics } from '../data/relics';
 import { POTIONS } from '../data/potions';
 import { RNG } from '../core/rng';
 import { sfx } from '../engine/audio';
@@ -40,11 +40,11 @@ export class ShopScene extends Scene {
       const base = r === 'rare' ? 120 : r === 'uncommon' ? 75 : 50;
       return Math.floor(base * this.discount);
     };
-    const cardIds = cardPool(rng, 5);
+    const cardIds = cardPool(rng, run.characterId, 5);
     this.cardSlots = cardIds.map(id => ({ id, price: cardPrice(id), sold: false }));
 
     // Relics (2 random)
-    const relicPool = Object.keys(RELICS).filter(id => !run.relics.includes(id) && RELICS[id].price > 0);
+    const relicPool = availableRewardRelics(run.relics);
     const relicIds = rng.shuffle(relicPool).slice(0, 2);
     this.relicSlots = relicIds.map(id => ({
       id,

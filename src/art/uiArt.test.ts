@@ -3,12 +3,14 @@ import { PAL } from './palette';
 import { CARDS } from '../data/cards';
 import { RELICS } from '../data/relics';
 import { POTIONS } from '../data/potions';
+import { EVENTS } from '../data/events';
 import type { CardType, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
 import type { PixelCanvas } from './pixel';
 
 // pixi.js 顶层 import 需要 navigator；node 无此全局，先垫再动态引入
 (globalThis as Record<string, unknown>).navigator ??= { userAgent: 'node' };
 const { illustrationPainters, paintIllustration } = await import('./cardArt');
+const { eventIllustrationPainters, paintEventIllustration } = await import('./eventArt');
 const ui = await import('./uiArt');
 
 const palColors = new Set<number>(Object.values(PAL));
@@ -36,9 +38,9 @@ const RARITIES: Rarity[] = ['starter', 'common', 'uncommon', 'rare'];
 const TYPES: CardType[] = ['attack', 'skill', 'power'];
 
 describe('卡牌插画覆盖', () => {
-  it('42 张卡全部有专属插画且互不相同', () => {
+  it('60 张卡全部有专属插画且互不相同', () => {
     const ids = Object.keys(CARDS);
-    expect(ids.length).toBe(42);
+    expect(ids.length).toBe(60);
     const sigs = new Set<string>();
     for (const id of ids) {
       expect(illustrationPainters[id], `缺少插画: ${id}`).toBeDefined();
@@ -49,12 +51,34 @@ describe('卡牌插画覆盖', () => {
       expect(count, `${id} 背景应铺满`).toBe(64 * 48);
       sigs.add(sig);
     }
-    expect(sigs.size, '插画必须逐张不同').toBe(42);
+    expect(sigs.size, '插画必须逐张不同').toBe(60);
   });
   it('未知 id 回退剑图案（不抛错）', () => {
     const p = paintIllustration('__no_such_card__');
     const [count] = scan('illus:fallback', p);
     expect(count).toBe(64 * 48);
+  });
+});
+
+describe('事件插画覆盖', () => {
+  it('6 个事件全部有专属插画且互不相同', () => {
+    expect(EVENTS.length).toBe(6);
+    const sigs = new Set<string>();
+    for (const event of EVENTS) {
+      expect(eventIllustrationPainters[event.id], `缺少事件插画: ${event.id}`).toBeDefined();
+      const p = paintEventIllustration(event.id);
+      expect(p.w).toBe(160);
+      expect(p.h).toBe(90);
+      const [count, sig] = scan(`event:${event.id}`, p);
+      expect(count, `${event.id} 背景应铺满`).toBe(160 * 90);
+      sigs.add(sig);
+    }
+    expect(sigs.size, '事件插画必须逐张不同').toBe(EVENTS.length);
+  });
+
+  it('未知事件 id 使用问号回退图案', () => {
+    const p = paintEventIllustration('__no_such_event__');
+    expect(scan('event:fallback', p)[0]).toBe(160 * 90);
   });
 });
 
@@ -103,16 +127,16 @@ describe('图标全集', () => {
     }
     expect(sigs.size).toBe(NODES.length);
   });
-  it('15 个遗物（与 RELICS 数据一一对应）', () => {
+  it('17 个遗物（与 RELICS 数据一一对应）', () => {
     const ids = Object.keys(RELICS);
-    expect(ids.length).toBe(15);
+    expect(ids.length).toBe(17);
     const sigs = new Set<string>();
     for (const id of ids) {
       const [count, sig] = scan(`relic:${id}`, ui.paintRelicIcon(id));
       expect(count).toBeGreaterThan(30);
       sigs.add(sig);
     }
-    expect(sigs.size).toBe(15);
+    expect(sigs.size).toBe(17);
   });
   it('5 种药水（与 POTIONS 数据一一对应，瓶形各异）', () => {
     const ids = Object.keys(POTIONS);
@@ -221,6 +245,7 @@ if (process.env.ART_PNG) {
       const dir = path.resolve(__dirname, '../../.superpowers/sdd/preview/ui');
       fs.mkdirSync(dir, { recursive: true });
       for (const id of Object.keys(CARDS)) writePng(dir, `card-${id}`, paintIllustration(id), 3);
+      for (const event of EVENTS) writePng(dir, `event-${event.id}`, paintEventIllustration(event.id), 3);
       for (const r of RARITIES) for (const t of TYPES) writePng(dir, `frame-${r}-${t}`, ui.paintCardFrame(r, t), 2);
       for (const k of INTENTS) writePng(dir, `intent-${k}`, ui.paintIntentIcon(k), 6);
       for (const s of STATUSES) writePng(dir, `status-${s}`, ui.paintStatusIcon(s), 6);
@@ -240,3 +265,18 @@ if (process.env.ART_PNG) {
     });
   });
 }
+
+
+describe('角色UI资源', () => {
+  it('三套头像、选角立绘和技能图标存在且不同', () => {
+    for (const fn of [ui.paintCharacterPortrait, ui.paintCharacterSelectArt, ui.paintCharacterSkillIcon]) {
+      const sigs = new Set<string>();
+      for (const id of ['knight', 'assassin', 'mage'] as const) {
+        const [count, sig] = scan(`${fn.name}:${id}`, fn(id));
+        expect(count).toBeGreaterThan(20);
+        sigs.add(sig);
+      }
+      expect(sigs.size).toBe(3);
+    }
+  });
+});

@@ -3,7 +3,7 @@ import { PAL } from './palette';
 
 // pixi.js 顶层 import 需要 navigator；node 20 无此全局，先垫再动态引入
 (globalThis as Record<string, unknown>).navigator ??= { userAgent: 'node' };
-const { painters } = await import('./sprites');
+const { painters, characterPainters } = await import('./sprites');
 
 const palColors = new Set<number>(Object.values(PAL));
 
@@ -28,6 +28,25 @@ describe('单位精灵缓冲校验', () => {
   }
 });
 
+
+
+describe('三角色动作帧', () => {
+  it('idle/action/hurt/dead 均存在且角色内容不同', () => {
+    const signature = (paint: () => import('./pixel').PixelCanvas): string => {
+      const p = paint(); const out: number[] = [];
+      for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) out.push(p.getPx(x, y) ?? -1);
+      return out.join(',');
+    };
+    const idle = new Set<string>();
+    for (const id of ['knight', 'assassin', 'mage'] as const) {
+      const frames = characterPainters[id];
+      const sigs = [frames.idle, frames.action, frames.hurt, frames.dead].map(signature);
+      expect(new Set(sigs).size).toBe(4);
+      idle.add(sigs[0]);
+    }
+    expect(idle.size).toBe(3);
+  });
+});
 // SPRITE_PNG=1 npx vitest run src/art/sprites.test.ts
 // → 把全部精灵按 3x 无插值放大导出 PNG 到 .superpowers/sdd/preview/，供离线目检
 if (process.env.SPRITE_PNG) {

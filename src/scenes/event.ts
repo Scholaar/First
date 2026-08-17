@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { Scene, type Game } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
@@ -7,7 +7,7 @@ import { EVENTS } from '../data/events';
 import { RNG } from '../core/rng';
 import { sfx } from '../engine/audio';
 import { delay } from '../engine/tween';
-import { PixelCanvas } from '../art/pixel';
+import { eventIllustration } from '../art/eventArt';
 import { CardPickOverlay } from './cardPickOverlay';
 import type { EventDef, EventChoice } from '../core/types';
 
@@ -69,8 +69,7 @@ export class EventScene extends Scene {
     this.addChild(title);
 
     // 事件场景插图 160x90
-    const sceneIllus = this.paintEventScene(this.event.id);
-    const illusSpr = new Sprite(sceneIllus.texture());
+    const illusSpr = new Sprite(eventIllustration(this.event.id));
     illusSpr.scale.set(3);
     illusSpr.anchor.set(0.5);
     illusSpr.position.set(VW / 2, VH / 2 - 95);
@@ -209,180 +208,5 @@ export class EventScene extends Scene {
     }
   }
 
-  // 160x90 事件场景图
-  private paintEventScene(id: string): PixelCanvas {
-    const p = new PixelCanvas(160, 90);
-    p.rect(0, 0, 160, 90, PAL.bgMid);
 
-    if (id === 'cursedAltar') {
-      // 诅咒祭坛：紫光祭坛
-      p.draw([
-        '.....PPPP.................',
-        '....PPPPPP................',
-        '...PPPPPPPP...............',
-        '..PPPPPPPPPP..............',
-        '..PPPwwwwPPP..............',
-        '..PPPwkkwPPP..............',
-        '..PPPwwwwPPP..............',
-        '..PPPppppPPP..............',
-        '.PPPpPPPPpPPP.............',
-        '.PPppPPPPppPP.......BB....',
-        '.PpppPPPPpppP.....BBBB...',
-        'PPPPppPPppPPPP...BBBBB...',
-        'PPPPppPPppPPPPP.BBBBBB...',
-        'PPPPPPPPPppPPPPPBBBBB....',
-        'PPPPPPPPPppPPPPPBBB......',
-        '.PPPPPPPPPpPPP.PB.........',
-        '..PPPPPPPPPPP............',
-        '...PPPPPPPPP.............',
-        '....PPPPPPP..............',
-        '.....UUUUU...............',
-        '.....UUUUU...............',
-      ], { P: PAL.purple2, p: PAL.purple3, w: PAL.white, k: PAL.black, B: PAL.stone1, U: PAL.stone2 }, 60, 40);
-
-      // 紫光晕
-      for (let y = 30; y < 80; y++) {
-        for (let x = 50; x < 110; x++) {
-          const d = Math.hypot(x - 75, y - 52);
-          if (d < 28 && d > 10 && (x + y) % 5 === 0) p.px(x, y, PAL.purple1);
-        }
-      }
-    } else if (id === 'spring') {
-      // 治愈之泉：水面 + 蓝光
-      p.rect(0, 40, 160, 50, PAL.stone2);
-      for (let y = 40; y < 70; y++) {
-        for (let x = 0; x < 160; x++) {
-          if (y < 48) {
-            if ((x + y * 3) % 8 === 0) p.px(x, y, PAL.blue3);
-          } else {
-            const d = Math.abs(x - 80);
-            if (d < 50) {
-              const shade = d < 30 ? PAL.blue2 : PAL.blue1;
-              if ((x * 7 + y * 13) % 5 === 0) p.px(x, y, shade);
-            }
-          }
-        }
-      }
-      // 岩壁
-      for (let y = 0; y < 40; y++) {
-        for (let x = 0; x < 160; x++) {
-          if ((x * 3 + y * 7) % 11 < 2) p.px(x, y, PAL.gray2);
-        }
-      }
-      // 蓝色发光
-      p.rect(60, 30, 40, 20, PAL.blue3);
-      p.rect(65, 35, 30, 10, PAL.blue2);
-      p.px(80, 40, PAL.white);
-    } else if (id === 'forge') {
-      // 铁匠铺：铁砧 + 火花
-      p.draw([
-        '.........GGGGGGGGGGG..................',
-        '.........GgggggggggG..................',
-        '.........GgggggggggG..................',
-        '..........GGGGGGGGG...................',
-        '..........SSSSSSSS....................',
-        '..........SwwSSSSS....................',
-        '..........SSSSSSSS....................',
-        '...........SSSSSS.....................',
-        '...........SSSSSS.....................',
-        '..........UUUUUUUU....................',
-        '..........UuuuuuuU....................',
-        '..........UuuuuuuU....................',
-        '..........UUUUUUUU....................',
-        '.........UUUUUUUUUU...................',
-        '........UUUUUUUUUUUU..................',
-        '........UUUUUUUUUUUU..................',
-        '.......UUUUUUUUUUUUU..................',
-        '.......UUUUUUUUUUUUU..................',
-        '.......UUUUUUUUUUUUU..................',
-      ], {
-        G: PAL.gray1, g: PAL.gray3, S: PAL.silver, w: PAL.white, U: PAL.stone2, u: PAL.stone1,
-      }, 55, 55);
-
-      // 火花
-      p.px(70, 40, PAL.yellow1);
-      p.px(85, 38, PAL.orange2);
-      p.px(75, 50, PAL.red2);
-      p.px(90, 45, PAL.orange1);
-      p.px(65, 48, PAL.yellow1);
-    } else if (id === 'ghost') {
-      // 幽灵：半透明轮廓
-      p.draw([
-        '.......WWW................',
-        '.....WWWWWWW..............',
-        '.....WWkkkWW..............',
-        '....WWkkkkkWW.............',
-        '....WkkWWWkkW.............',
-        '....WWWWWWWWW.............',
-        '.....WWWWWWW..............',
-        '......WWWWW...............',
-        '......WWWWW...............',
-        '......WW.WW...............',
-        '......WW.WW...............',
-        '......W...W...............',
-        '......W...W...............',
-        '......W...W...............',
-        '......W...W...............',
-      ], { W: PAL.gray3, k: PAL.black }, 70, 20);
-
-      // 幽灵光晕
-      for (let y = 15; y < 50; y++) {
-        for (let x = 60; x < 100; x++) {
-          if ((x + y) % 7 === 0 && Math.hypot(x - 80, y - 30) < 22) p.px(x, y, PAL.purple1);
-        }
-      }
-    } else if (id === 'gamble') {
-      // 赌桌：骰子 + 桌面
-      p.rect(40, 50, 80, 20, PAL.bronze);
-      p.rect(40, 50, 80, 3, PAL.gold1);
-      p.rect(38, 48, 84, 4, PAL.stone2);
-      // 骰子
-      p.draw(['.BBBB.', 'BkkBkB', 'BkBkkB', 'BkkBkB', '.BBBB.'], { B: PAL.white, k: PAL.black }, 60, 35);
-      p.draw(['.BBBB.', 'BkBBkB', 'BBkkBB', 'BkBBkB', '.BBBB.'], { B: PAL.white, k: PAL.black }, 80, 32);
-      // 金币
-      p.px(55, 42, PAL.gold2); p.px(95, 40, PAL.gold3);
-      p.px(65, 55, PAL.gold1); p.px(90, 52, PAL.gold2);
-    } else if (id === 'mimic') {
-      // 宝箱怪：箱子带牙
-      p.draw([
-        '....BBBBBBBBBBBBBB....',
-        '...BBBBBBBBBBBBBBBB...',
-        '..BBGGGGGBBGGGGGGBB...',
-        '.BBGGGGGBBBGGGGGGBB..',
-        'BBBBBBBBBBBBBBBBBBBB.',
-        'BBwwwwBBwwBBwwwwBBBB.',
-        'BBwwwwBBwwBBwwwwBBBB.',
-        'BBwwwwBBwwBBwwwwBBBB.',
-        'BBBBBBBBBBBBBBBBBBBB.',
-        '.BBBBBBBBBBBBBBBBBBB..',
-        '..BBBBBBBBBBBBBBBB...',
-      ], { B: PAL.gold1, G: PAL.gold2, w: PAL.white }, 40, 25);
-      // 牙齿
-      p.draw(['kWk.kWk.', 'WkW.WkW.'], { W: PAL.white, k: PAL.black }, 50, 28);
-      p.draw(['kkk.kkk.', 'WkW.WkW.'], { W: PAL.white, k: PAL.black }, 90, 28);
-      // 红光眼
-      p.px(65, 22, PAL.red2);
-      p.px(85, 22, PAL.red2);
-    } else {
-      // 默认：问号
-      p.draw([
-        '...GGGGGG...',
-        '..GGggggGG..',
-        '.GGggggggGG.',
-        'GggG....GggG',
-        'GgG.....GggG',
-        '......GggG..',
-        '.....GggG...',
-        '....GggG....',
-        '....GgG.....',
-        '....GG......',
-        '...........',
-        '....gg.....',
-        '....gg.....',
-      ], { G: PAL.gold1, g: PAL.gold3 }, 70, 35);
-    }
-
-    p.outline(PAL.black);
-    return p;
-  }
 }

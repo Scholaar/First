@@ -1,6 +1,7 @@
 import { Texture } from 'pixi.js';
 import { PAL } from './palette';
 import { PixelCanvas } from './pixel';
+import type { CharacterId } from '../core/types';
 
 // 单位精灵：全部以 PixelCanvas 字符画逐像素手绘，分层叠加
 // （剪影/主色 → 暗部 → 高光 → 细节 → outline(PAL.black) 全身描边）。
@@ -8,9 +9,11 @@ import { PixelCanvas } from './pixel';
 // heroSprites / enemySprites 在浏览器侧生成 nearest 纹理并缓存。
 
 export interface UnitSprites {
-  idle: Texture; // 待机（场景层用正弦浮动做呼吸）
-  hurt?: Texture; // 受击（默认省略，场景层用 tint 闪白）
-  scale: number; // 建议渲染倍数
+  idle: Texture;
+  action: Texture;
+  hurt: Texture;
+  dead: Texture;
+  scale: number;
 }
 
 // ---------------------------------------------------------------- 主角
@@ -1442,9 +1445,306 @@ function paintSlimeSmall(): PixelCanvas {
   return p;
 }
 
+
+function paintAssassin(): PixelCanvas {
+  const p = new PixelCanvas(48, 64);
+
+  // Back layer: torn violet cloak and long scarf.
+  p.draw([
+    '.........PPPP.......',
+    '.......PPPPPPPP.....',
+    '......PPPPPPPPPP....',
+    '.....PPPPPPPPPPPP...',
+    '....PPPPPPPPPPPPP...',
+    '...PPPPPPPPPPPPP....',
+    '..PPPPPPPPPPPPP.....',
+    '..PPPPPPPPPPPP......',
+    '.PPPPPPPPPPP........',
+    '.PPPPPPPPPP.........',
+    'PPPPPPPPPP..........',
+    'PPPPPPPP............',
+    '.PPPPPP.............',
+    '..PPPP..............',
+    '...PP...............',
+  ], { P: PAL.purple1 }, 4, 23);
+  p.draw([
+    '....pppp....',
+    '..ppppppp...',
+    '.pppppppp...',
+    'pppppppp....',
+    'pppppp......',
+    '.pppp.......',
+    '..pp........',
+  ], { p: PAL.purple2 }, 7, 39);
+
+  // Legs: split light armour over dark boots.
+  p.rect(17, 43, 7, 16, PAL.gray1);
+  p.rect(27, 43, 7, 16, PAL.gray1);
+  p.rect(18, 45, 4, 12, PAL.gray2);
+  p.rect(28, 45, 4, 12, PAL.gray2);
+  p.rect(16, 57, 9, 4, PAL.shadow);
+  p.rect(27, 57, 9, 4, PAL.shadow);
+  p.rect(18, 45, 1, 11, PAL.silver);
+  p.rect(28, 45, 1, 11, PAL.silver);
+
+  // Torso: layered leather armour and crossed straps.
+  p.draw([
+    '..GGGGGGGGGGGG..',
+    '.GGGGGGGGGGGGGG.',
+    'GGGGGGGGGGGGGGGG',
+    'GGGggggggggggGGG',
+    'GGGggggggggggGGG',
+    'GGGggggggggggGGG',
+    '.GGGggggggggGGG.',
+    '.GGGGGGGGGGGGGG.',
+    '..GGGGGGGGGGGG..',
+    '...GGGGGGGGGG...',
+    '....GGGGGGGG....',
+  ], { G: PAL.green1, g: PAL.gray1 }, 17, 24);
+  p.rect(19, 27, 13, 2, PAL.gray2);
+  p.rect(20, 31, 11, 2, PAL.purple2);
+  p.rect(18, 36, 15, 3, PAL.shadow);
+  p.rect(18, 39, 15, 2, PAL.gray2);
+  p.rect(24, 25, 2, 14, PAL.purple3);
+  p.px(25, 37, PAL.poison);
+  p.px(22, 38, PAL.silver);
+  p.px(29, 38, PAL.silver);
+
+  // Hood, face opening and poisonous eyes.
+  p.draw([
+    '.......GG.......',
+    '.....GGGGGG.....',
+    '...GGGGGGGGGG...',
+    '..GGGGGGGGGGGG..',
+    '.GGGGGGGGGGGGGG.',
+    'GGGGGGGGGGGGGGGG',
+    'GGGGGggggggGGGGG',
+    'GGGGgkkkkkkgGGGG',
+    'GGGgkkkkkkkkgGGG',
+    'GGGgkkkkkkkkgGGG',
+    '.GGGgkkkkkkgGGG.',
+    '..GGGggggggGGG..',
+    '...GGGGGGGGGG...',
+  ], { G: PAL.green1, g: PAL.green2, k: PAL.black }, 17, 8);
+  p.rect(21, 16, 3, 2, PAL.green3);
+  p.rect(28, 16, 3, 2, PAL.green3);
+  p.px(22, 16, PAL.white);
+  p.px(29, 16, PAL.white);
+  p.rect(22, 21, 8, 2, PAL.shadow);
+  p.px(17, 12, PAL.green3);
+  p.px(33, 14, PAL.green2);
+
+  // Left arm with a reverse-grip dagger.
+  p.draw([
+    'GGGGG',
+    'GgggG',
+    'GgggG',
+    '.GggG',
+    '.GggG',
+    '..GG.',
+    '..ss.',
+    '..ss.',
+  ], { G: PAL.green1, g: PAL.gray1, s: PAL.skin2 }, 12, 27);
+  p.rect(7, 39, 13, 3, PAL.gray2);
+  p.rect(5, 41, 14, 2, PAL.silver);
+  p.rect(3, 43, 13, 2, PAL.white);
+  p.px(2, 44, PAL.silver);
+  p.rect(16, 38, 5, 2, PAL.purple3);
+
+  // Right arm extends a second blade toward the enemy.
+  p.draw([
+    'GGGGG',
+    'GgggG',
+    'GgggG',
+    'GgggG',
+    '.GggG',
+    '..GG.',
+    '..ss.',
+  ], { G: PAL.green1, g: PAL.gray1, s: PAL.skin2 }, 32, 26);
+  p.rect(36, 36, 6, 2, PAL.purple3);
+  p.rect(39, 34, 7, 2, PAL.gray2);
+  p.rect(40, 32, 7, 2, PAL.silver);
+  p.rect(42, 30, 5, 2, PAL.white);
+  p.px(46, 29, PAL.silver);
+
+  // Poison vial and small metallic accents.
+  p.rect(13, 33, 2, 5, PAL.poison);
+  p.px(13, 32, PAL.silver);
+  p.px(16, 29, PAL.green3);
+  p.px(35, 29, PAL.green3);
+  p.px(24, 42, PAL.gold2);
+  p.px(27, 42, PAL.gold2);
+
+  p.outline(PAL.black);
+  return p;
+}
+
+function paintMage(): PixelCanvas {
+  const p = new PixelCanvas(48, 64);
+
+  // Back layer: broad midnight cloak with a split, rune-lined hem.
+  p.draw([
+    '........BBBB........',
+    '......BBBBBBBB......',
+    '....BBBBBBBBBBBB....',
+    '...BBBBBBBBBBBBBB...',
+    '..BBBBBBBBBBBBBBBB..',
+    '.BBBBBBBBBBBBBBBBBB.',
+    '.BBBBBBBBBBBBBBBBBB.',
+    'BBBBBBBBBBBBBBBBBBBB',
+    'BBBBBBBBBBBBBBBBBBBB',
+    'BBBBBBBBBBBBBBBBBBBB',
+    'BBBBBBBBBBBBBBBBBBBB',
+    '.BBBBBBBBBBBBBBBBBB.',
+    '.BBBBBBBBBBBBBBBBBB.',
+    '..BBBBBBBBBBBBBBBB..',
+    '..BBBBBBBB..BBBBBB..',
+    '.BBBBBBBB....BBBBBBB.',
+    'BBBBBBB......BBBBBBB',
+  ], { B: PAL.blue1 }, 13, 27);
+  p.rect(16, 46, 6, 12, PAL.blue2);
+  p.rect(30, 46, 6, 12, PAL.blue2);
+  p.rect(15, 58, 9, 3, PAL.shadow);
+  p.rect(29, 58, 9, 3, PAL.shadow);
+  p.rect(14, 51, 24, 2, PAL.gold1);
+  p.px(18, 52, PAL.gold3);
+  p.px(25, 52, PAL.orange2);
+  p.px(33, 52, PAL.gold3);
+
+  // Chest and shoulder mantle.
+  p.draw([
+    '..bbbbbbbbbbbb..',
+    '.bbbbbbbbbbbbbb.',
+    'bbbbbbbbbbbbbbbb',
+    'bbbBBBBBBBBBBbbb',
+    'bbbBBBBBBBBBBbbb',
+    'bbbBBBBBBBBBBbbb',
+    '.bbBBBBBBBBBBbb.',
+    '.bbbBBBBBBBBbbb.',
+    '..bbbbbbbbbbbb..',
+    '...bbbbbbbbbb...',
+  ], { b: PAL.blue2, B: PAL.blue1 }, 18, 24);
+  p.rect(18, 25, 16, 3, PAL.gold1);
+  p.rect(20, 29, 12, 2, PAL.gold2);
+  p.rect(24, 31, 3, 13, PAL.orange1);
+  p.rect(25, 32, 1, 10, PAL.yellow1);
+  p.px(21, 35, PAL.gold3);
+  p.px(31, 35, PAL.gold3);
+  p.rect(19, 42, 15, 3, PAL.shadow);
+  p.rect(20, 43, 13, 1, PAL.gold2);
+
+  // Hood with a deep shadowed face and ember eyes.
+  p.draw([
+    '......BBBB......',
+    '....BBBBBBBB....',
+    '..BBBBBBBBBBBB..',
+    '.BBBBBBBBBBBBBB.',
+    'BBBBBBBBBBBBBBBB',
+    'BBBBBbbbbbbBBBBB',
+    'BBBBbkkkkkkbBBBB',
+    'BBBbkkkkkkkkbBBB',
+    'BBBbkkkkkkkkbBBB',
+    '.BBBbkkkkkkbBBB.',
+    '..BBBbbbbbbBBB..',
+    '...BBBBBBBBBB...',
+  ], { B: PAL.blue1, b: PAL.blue2, k: PAL.black }, 18, 9);
+  p.rect(22, 17, 3, 2, PAL.orange2);
+  p.rect(29, 17, 3, 2, PAL.orange2);
+  p.px(23, 17, PAL.yellow1);
+  p.px(30, 17, PAL.yellow1);
+  p.rect(23, 22, 8, 2, PAL.shadow);
+  p.px(19, 12, PAL.blue3);
+  p.px(34, 14, PAL.gold2);
+
+  // Left sleeve grips a tall rune staff.
+  p.draw([
+    'bbbbbb',
+    'bbBBbb',
+    'bbBBbb',
+    '.bBBb.',
+    '.bBBb.',
+    '..bb..',
+    '..ss..',
+  ], { b: PAL.blue2, B: PAL.blue1, s: PAL.skin1 }, 12, 27);
+  p.rect(7, 18, 3, 41, PAL.stone2);
+  p.rect(8, 19, 1, 39, PAL.gray3);
+  p.rect(5, 14, 7, 6, PAL.gold1);
+  p.rect(6, 12, 5, 5, PAL.orange1);
+  p.rect(7, 10, 3, 4, PAL.yellow1);
+  p.px(8, 9, PAL.white);
+  p.rect(5, 57, 7, 3, PAL.gold2);
+  p.px(10, 29, PAL.gold3);
+  p.px(10, 39, PAL.orange2);
+  p.px(10, 49, PAL.gold3);
+
+  // Right arm channels a hovering flame.
+  p.draw([
+    'bbbbbb',
+    'bbBBbb',
+    'bbBBbb',
+    'bbBBbb',
+    '.bBBb.',
+    '..bb..',
+    '..ss..',
+  ], { b: PAL.blue2, B: PAL.blue1, s: PAL.skin1 }, 33, 27);
+  p.rect(38, 35, 7, 2, PAL.gold2);
+  p.rect(40, 33, 5, 2, PAL.skin1);
+  p.draw([
+    '..Y..',
+    '.YOO.',
+    'YOOOY',
+    'YOROY',
+    '.ORO.',
+    '..R..',
+  ], { Y: PAL.yellow1, O: PAL.orange2, R: PAL.red2 }, 39, 15);
+  p.px(41, 13, PAL.yellow1);
+  p.px(45, 18, PAL.orange1);
+  p.px(38, 21, PAL.gold3);
+  p.px(46, 23, PAL.red1);
+
+  // Floating runes around the silhouette.
+  p.px(3, 24, PAL.blue3);
+  p.px(4, 23, PAL.gold3);
+  p.px(43, 10, PAL.orange2);
+  p.px(46, 27, PAL.gold2);
+  p.px(4, 45, PAL.blue3);
+  p.px(40, 44, PAL.orange1);
+
+  p.outline(PAL.black);
+  return p;
+}
+
+function pose(base: () => PixelCanvas, kind: 'action' | 'hurt' | 'dead'): PixelCanvas {
+  const p = base();
+  if (kind === 'action') {
+    p.px(43, 24, PAL.gold3);
+    p.px(45, 22, PAL.white);
+    p.px(46, 27, PAL.orange2);
+    p.px(41, 29, PAL.gold2);
+  } else if (kind === 'hurt') {
+    p.px(2, 18, PAL.red2);
+    p.px(3, 22, PAL.red1);
+    p.px(1, 27, PAL.red2);
+    p.px(4, 31, PAL.orange1);
+  } else {
+    p.rect(5, 60, 38, 2, PAL.shadow);
+    p.rect(10, 62, 28, 1, PAL.gray1);
+  }
+  return p;
+}
+
+export const characterPainters: Record<CharacterId, { idle: () => PixelCanvas; action: () => PixelCanvas; hurt: () => PixelCanvas; dead: () => PixelCanvas }> = {
+  knight: { idle: paintHero, action: () => pose(paintHero, 'action'), hurt: () => pose(paintHero, 'hurt'), dead: () => pose(paintHero, 'dead') },
+  assassin: { idle: paintAssassin, action: () => pose(paintAssassin, 'action'), hurt: () => pose(paintAssassin, 'hurt'), dead: () => pose(paintAssassin, 'dead') },
+  mage: { idle: paintMage, action: () => pose(paintMage, 'action'), hurt: () => pose(paintMage, 'hurt'), dead: () => pose(paintMage, 'dead') },
+};
+
 // ---------------------------------------------------------------- 工厂
 export const painters: Record<string, () => PixelCanvas> = {
   hero: paintHero,
+  knight: paintHero,
+  assassin: paintAssassin,
+  mage: paintMage,
   slime: paintSlime,
   slimeSmall: paintSlimeSmall,
   bandit: paintBandit,
@@ -1464,16 +1764,26 @@ function fromPainter(id: string): UnitSprites {
   if (!s) {
     const paint = painters[id];
     if (!paint) throw new Error(`sprites: 未知单位 "${id}"`);
-    s = { idle: paint().texture(), scale: 3 };
+    const idle = paint().texture();
+    s = { idle, action: idle, hurt: idle, dead: idle, scale: 3 };
     cache.set(id, s);
   }
   return s;
 }
 
-/** 灰烬骑士 */
-export function heroSprites(): UnitSprites {
-  return fromPainter('hero');
+export function characterSprites(id: CharacterId): UnitSprites {
+  const key = `character:${id}`;
+  let sprites = cache.get(key);
+  if (!sprites) {
+    const p = characterPainters[id];
+    sprites = { idle: p.idle().texture(), action: p.action().texture(), hurt: p.hurt().texture(), dead: p.dead().texture(), scale: 3 };
+    cache.set(key, sprites);
+  }
+  return sprites;
 }
+
+/** @deprecated use characterSprites */
+export function heroSprites(): UnitSprites { return characterSprites('knight'); }
 
 /** 10 种敌人（含 boss），defId 与 data/enemies.ts 一致 */
 export function enemySprites(defId: string): UnitSprites {

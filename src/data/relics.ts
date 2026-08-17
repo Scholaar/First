@@ -8,7 +8,18 @@ export const RELICS: Record<string, RelicDef> = {
   ashenEmblem: {
     id: 'ashenEmblem', name: '灰烬纹章', price: 0,
     desc: '初始遗物：每场战斗第1回合获得1点额外能量。',
-    firstTurnEnergy: 1,
+    firstTurnEnergy: 1, starterOnly: true,
+  },
+
+  snakeFangClasp: {
+    id: 'snakeFangClasp', name: '蛇牙扣', price: 0, starterOnly: true,
+    desc: '初始遗物：每场战斗第一名死亡时仍有中毒的敌人额外提供8金币。',
+    firstPoisonKillGold: 8,
+  },
+  emberCore: {
+    id: 'emberCore', name: '余烬核心', price: 0, starterOnly: true,
+    desc: '初始遗物：每场战斗第一回合额外抽1张牌。',
+    firstTurnExtraDraw: 1,
   },
   bloodVial: {
     id: 'bloodVial', name: '血瓶', price: 90,
@@ -81,3 +92,11 @@ export const RELICS: Record<string, RelicDef> = {
     onPickup: run => { run.gold += 100; },
   },
 };
+
+
+export function availableRewardRelics(owned: string[]): string[] {
+  const ownedSet = new Set(owned);
+  return Object.values(RELICS)
+    .filter(relic => !relic.starterOnly && relic.price > 0 && !ownedSet.has(relic.id))
+    .map(relic => relic.id);
+}

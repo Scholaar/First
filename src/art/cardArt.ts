@@ -1279,6 +1279,579 @@ for (const [id, paint] of Object.entries(ILLUS)) {
   };
 }
 
+function strokeLine(
+  p: PixelCanvas,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  color: number,
+  radius = 0,
+): void {
+  let x = Math.round(x0);
+  let y = Math.round(y0);
+  const tx = Math.round(x1);
+  const ty = Math.round(y1);
+  const dx = Math.abs(tx - x);
+  const sx = x < tx ? 1 : -1;
+  const dy = -Math.abs(ty - y);
+  const sy = y < ty ? 1 : -1;
+  let err = dx + dy;
+  for (;;) {
+    for (let oy = -radius; oy <= radius; oy++) {
+      for (let ox = -radius; ox <= radius; ox++) p.px(x + ox, y + oy, color);
+    }
+    if (x === tx && y === ty) break;
+    const e2 = err * 2;
+    if (e2 >= dy) { err += dy; x += sx; }
+    if (e2 <= dx) { err += dx; y += sy; }
+  }
+}
+
+function daggerBetween(
+  p: PixelCanvas,
+  tipX: number,
+  tipY: number,
+  pommelX: number,
+  pommelY: number,
+  poisoned = false,
+): void {
+  const vx = pommelX - tipX;
+  const vy = pommelY - tipY;
+  const length = Math.max(1, Math.hypot(vx, vy));
+  const nx = -vy / length;
+  const ny = vx / length;
+  const guardX = Math.round(tipX + vx * 0.7);
+  const guardY = Math.round(tipY + vy * 0.7);
+
+  strokeLine(p, tipX, tipY, guardX, guardY, PAL.black, 1);
+  strokeLine(p, tipX, tipY, guardX, guardY, poisoned ? PAL.green3 : PAL.silver);
+  strokeLine(
+    p,
+    tipX + Math.round(nx),
+    tipY + Math.round(ny),
+    guardX + Math.round(nx),
+    guardY + Math.round(ny),
+    poisoned ? PAL.poison : PAL.white,
+  );
+
+  strokeLine(p, guardX + nx * 4, guardY + ny * 4, guardX - nx * 4, guardY - ny * 4, PAL.black, 1);
+  strokeLine(p, guardX + nx * 4, guardY + ny * 4, guardX - nx * 4, guardY - ny * 4, poisoned ? PAL.green2 : PAL.gold2);
+  strokeLine(p, guardX, guardY, pommelX, pommelY, PAL.black, 1);
+  strokeLine(p, guardX, guardY, pommelX, pommelY, PAL.purple2);
+  disc(p, pommelX, pommelY, 2, PAL.black);
+  p.px(pommelX, pommelY, poisoned ? PAL.poison : PAL.gold3);
+}
+
+function hoodedFigure(
+  p: PixelCanvas,
+  cx: number,
+  top: number,
+  cloak: number = PAL.purple1,
+  trim: number = PAL.purple2,
+  eyes: number = PAL.poison,
+): void {
+  stamp(p, 20, 31, cx - 10, top, s => {
+    s.draw([
+      '........cc..........',
+      '......cccccc........',
+      '....cccccccccc......',
+      '...cccttttttccc.....',
+      '..ccctkkkkkktccc....',
+      '..cctkk....kktcc....',
+      '.ccctk.e..e.ktccc...',
+      '.ccctkk....kktccc...',
+      '..ccctkkkkkktccc....',
+      '...cccttttttccc.....',
+      '....cccccccccc......',
+      '.....cccccccc.......',
+      '....cccccccccc......',
+      '...cccccccccccc.....',
+      '..cccccccccccccc....',
+      '..cccctccccctccc....',
+      '.ccccttcccccttccc...',
+      '.ccccttcccccttccc...',
+      '..cccttcccccttcc....',
+      '..cccttcccccttcc....',
+      '...ccttcccccttcc....',
+      '...ccttcccccttcc....',
+      '....cttcccccctc.....',
+      '....cttcccccctc.....',
+      '.....ttcccccct......',
+      '.....ttcccccct......',
+      '......tcccccct......',
+      '......tcccccct......',
+      '.......ccc.cc.......',
+    ], { c: cloak, t: trim, k: PAL.shadow, e: eyes });
+  });
+}
+
+const EXTRA_ILLUS: Record<string, Painter> = {
+  // 刺击：单把毒匕首高速刺向目标弱点。
+  assassinStrike(p) {
+    grad3(p, PAL.bgDark, PAL.purple1, PAL.shadow, 13, 34);
+    halo(p, 47, 19, 12, PAL.green1);
+    ring(p, 49, 19, 9, PAL.poison);
+    ring(p, 49, 19, 5, PAL.green3);
+    strokeLine(p, 5, 37, 26, 28, PAL.purple2);
+    strokeLine(p, 8, 42, 27, 32, PAL.gray2);
+    strokeLine(p, 11, 14, 29, 19, PAL.green1);
+    daggerBetween(p, 51, 18, 17, 36, true);
+    burst(p, 51, 18, PAL.poison, 4);
+    p.px(49, 18, PAL.white);
+  },
+
+  // 闪身：实体侧移，身后留下半透明感的紫色残影与闪避弧线。
+  assassinDefend(p) {
+    grad3(p, PAL.shadow, PAL.purple1, PAL.bgDark, 15, 37);
+    halo(p, 39, 23, 16, PAL.blue1);
+    hoodedFigure(p, 24, 10, PAL.stone2, PAL.purple1, PAL.purple3);
+    hoodedFigure(p, 39, 7, PAL.purple1, PAL.purple2, PAL.poison);
+    ring(p, 34, 25, 24, PAL.blue3, -Math.PI * 0.65, Math.PI * 0.55);
+    ring(p, 35, 25, 20, PAL.purple3, -Math.PI * 0.62, Math.PI * 0.48);
+    strokeLine(p, 7, 37, 19, 37, PAL.gray2);
+    strokeLine(p, 4, 42, 16, 42, PAL.purple2);
+    spark(p, 56, 12, PAL.blue3);
+  },
+
+  // 后撤步：靴子向后蹬离，地上留下两枚渐淡足印与防御月牙。
+  backstep(p) {
+    grad3(p, PAL.bgDark, PAL.stone1, PAL.shadow, 16, 34);
+    p.rect(0, 36, W, 12, PAL.stone2);
+    ring(p, 37, 25, 19, PAL.blue2, Math.PI * 0.45, Math.PI * 1.55);
+    stamp(p, 22, 19, 8, 13, s => {
+      s.draw([
+        '..........PPPP......',
+        '........PPPPPPP......',
+        '......PPPPPPPPP......',
+        '....PPPPPPPPP........',
+        '..PPPPPPPPPP.........',
+        '.PPPPPPPPPP..........',
+        '.PPPPPPPPPP..........',
+        '..PPPPPPPPP..........',
+        '...PPPPPPPP..........',
+        '....PPPPPPPPPP.......',
+        '.....PPPPPPPPPPPP....',
+        '......PPPPPPPPPPPPP..',
+        '.......ppppppppppppp.',
+      ], { P: PAL.purple2, p: PAL.gray2 });
+    });
+    for (const [x, y, c] of [[38, 38, PAL.gray3], [47, 41, PAL.gray2], [55, 43, PAL.gray1]] as const) {
+      p.rect(x, y, 5, 2, c); p.px(x - 1, y - 1, c); p.px(x + 4, y - 1, c);
+    }
+    strokeLine(p, 33, 9, 10, 9, PAL.poison);
+    strokeLine(p, 10, 9, 15, 5, PAL.poison);
+    strokeLine(p, 10, 9, 15, 13, PAL.poison);
+  },
+
+  // 毒针：银针、毒滴与药瓶三者同时入画，突出“毒”而不是普通投射物。
+  poisonNeedle(p) {
+    grad3(p, PAL.bgDark, PAL.green1, PAL.purple1, 14, 35);
+    halo(p, 38, 20, 15, PAL.poison);
+    stamp(p, 16, 22, 5, 22, s => {
+      s.draw([
+        '.....GGG........',
+        '....GwwwG.......',
+        '....GwwwG.......',
+        '...GGGGGGG......',
+        '..GPPPPPPPG.....',
+        '.GPPPPPPPPPG....',
+        '.GPPgggggPPG....',
+        '.GPPgggggPPG....',
+        '.GPPgggggPPG....',
+        '.GPPgggggPPG....',
+        '..GPPPPPPPG.....',
+        '...GGGGGGG......',
+      ], { G: PAL.gray3, w: PAL.white, P: PAL.purple2, g: PAL.poison });
+    });
+    strokeLine(p, 17, 34, 53, 11, PAL.black, 1);
+    strokeLine(p, 17, 34, 53, 11, PAL.silver);
+    strokeLine(p, 19, 32, 51, 12, PAL.white);
+    burst(p, 53, 11, PAL.green3, 3);
+    disc(p, 47, 22, 3, PAL.black);
+    disc(p, 47, 22, 2, PAL.poison);
+    p.px(47, 21, PAL.white);
+    spark(p, 35, 9, PAL.green3);
+  },
+
+  // 连环切：同一目标上连续出现三道交错切痕。
+  chainCut(p) {
+    grad3(p, PAL.shadow, PAL.red1, PAL.bgDark, 14, 35);
+    halo(p, 32, 23, 17, PAL.red2);
+    disc(p, 32, 23, 11, PAL.stone2);
+    ring(p, 32, 23, 11, PAL.gray2);
+    ring(p, 32, 23, 6, PAL.red2);
+    strokeLine(p, 9, 35, 49, 10, PAL.black, 2);
+    strokeLine(p, 9, 35, 49, 10, PAL.white);
+    strokeLine(p, 15, 42, 56, 16, PAL.black, 2);
+    strokeLine(p, 15, 42, 56, 16, PAL.green3);
+    strokeLine(p, 8, 17, 54, 35, PAL.black, 2);
+    strokeLine(p, 8, 17, 54, 35, PAL.silver);
+    burst(p, 32, 23, PAL.yellow1, 5);
+    spark(p, 51, 9, PAL.poison);
+    spark(p, 57, 36, PAL.gray3);
+  },
+
+  // 烟幕：多层烟云吞没刺客，只留下兜帽内的一双毒绿色眼睛。
+  smokeScreen(p) {
+    grad3(p, PAL.bgDark, PAL.purple1, PAL.shadow, 15, 36);
+    halo(p, 32, 24, 20, PAL.stone2);
+    for (const [x, y, r, c] of [
+      [14, 29, 9, PAL.stone2], [23, 19, 11, PAL.purple1], [35, 26, 14, PAL.stone3],
+      [48, 20, 10, PAL.purple2], [53, 31, 8, PAL.stone2], [30, 37, 10, PAL.purple1],
+    ] as const) disc(p, x, y, r, c);
+    hoodedFigure(p, 33, 10, PAL.shadow, PAL.purple1, PAL.poison);
+    p.rect(26, 19, 3, 1, PAL.poison);
+    p.rect(37, 19, 3, 1, PAL.poison);
+    ring(p, 12, 29, 7, PAL.gray2, Math.PI * 0.2, Math.PI * 1.45);
+    ring(p, 51, 21, 8, PAL.purple3, -Math.PI * 0.7, Math.PI * 0.55);
+    spark(p, 9, 12, PAL.purple3);
+    spark(p, 56, 8, PAL.gray3);
+  },
+
+  // 乘胜追击：左侧刺客前倾突进，追向右侧踉跄的红色敌影。
+  pressAdvantage(p) {
+    grad3(p, PAL.bgDark, PAL.purple1, PAL.red1, 14, 37);
+    strokeLine(p, 3, 32, 23, 25, PAL.purple3);
+    strokeLine(p, 5, 39, 25, 30, PAL.gray2);
+    hoodedFigure(p, 20, 12, PAL.purple1, PAL.purple2, PAL.poison);
+    daggerBetween(p, 47, 20, 22, 29, true);
+    stamp(p, 15, 29, 46, 10, s => {
+      s.draw([
+        '.....rrrr......',
+        '...rrrrrrrr....',
+        '..rrrkkkkrrr...',
+        '..rrkkkkkkrr...',
+        '...rrkkkkrr....',
+        '....rrrrrr.....',
+        '.....rrrr......',
+        '....rrrrrr.....',
+        '...rrrrrrrr....',
+        '..rrrrrrrrrr...',
+        '...rrrrrrrr....',
+        '....rrrrrr.....',
+        '....rrrrrr.....',
+        '.....rrrr......',
+        '.....rrrr......',
+        '....rr..rr.....',
+        '...rr....rr....',
+        '..rr......rr...',
+      ], { r: PAL.red2, k: PAL.shadow });
+    });
+    burst(p, 48, 20, PAL.yellow1, 4);
+    strokeLine(p, 28, 7, 45, 7, PAL.poison);
+    strokeLine(p, 45, 7, 40, 3, PAL.poison);
+    strokeLine(p, 45, 7, 40, 11, PAL.poison);
+  },
+
+  // 毒刃乱舞：四把淬毒短刃沿环形轨迹旋转，毒液四散。
+  toxicBladeDance(p) {
+    grad3(p, PAL.shadow, PAL.purple1, PAL.green1, 15, 36);
+    halo(p, 32, 23, 19, PAL.purple2);
+    ring(p, 32, 23, 18, PAL.poison);
+    ring(p, 32, 23, 14, PAL.purple3);
+    daggerBetween(p, 33, 4, 42, 14, true);
+    daggerBetween(p, 56, 23, 45, 31, true);
+    daggerBetween(p, 31, 43, 22, 33, true);
+    daggerBetween(p, 8, 22, 19, 14, true);
+    hoodedFigure(p, 32, 15, PAL.shadow, PAL.purple1, PAL.poison);
+    for (const [x, y] of [[15, 9], [51, 10], [54, 38], [10, 36], [41, 6]] as const) {
+      disc(p, x, y, 2, PAL.black); p.px(x, y, PAL.poison); p.px(x, y - 1, PAL.green3);
+    }
+  },
+
+  // 百刃夜行：月夜中，中央刺客被密集落下的银刃包围。
+  hundredBladesNight(p) {
+    grad3(p, PAL.bgDark, PAL.blue1, PAL.purple1, 17, 37);
+    disc(p, 12, 10, 8, PAL.silver);
+    disc(p, 15, 8, 7, PAL.bgDark);
+    halo(p, 33, 24, 18, PAL.purple2);
+    const blades = [
+      [8, 19, 15, 27], [18, 12, 25, 20], [29, 4, 35, 13], [41, 8, 47, 17],
+      [53, 4, 59, 13], [5, 33, 12, 41], [20, 27, 27, 35], [39, 28, 46, 36],
+      [51, 23, 58, 31], [31, 32, 36, 39],
+    ] as const;
+    for (let i = 0; i < blades.length; i++) {
+      const [x0, y0, x1, y1] = blades[i];
+      strokeLine(p, x0, y0, x1, y1, PAL.black, 1);
+      strokeLine(p, x0, y0, x1, y1, i % 3 === 0 ? PAL.green3 : i % 2 ? PAL.white : PAL.silver);
+      p.px(x1 + 1, y1, PAL.gold2);
+    }
+    hoodedFigure(p, 32, 16, PAL.shadow, PAL.purple1, PAL.poison);
+    spark(p, 55, 17, PAL.gray3);
+    spark(p, 24, 6, PAL.poison);
+  },
+
+  // 火花：法师掌心发出小而集中的火星，不与大火球混淆。
+  mageStrike(p) {
+    grad3(p, PAL.bgDark, PAL.blue1, PAL.purple1, 14, 35);
+    halo(p, 42, 21, 12, PAL.orange1);
+    stamp(p, 25, 18, 3, 24, s => {
+      s.draw([
+        '................BBBB.....',
+        '..............BBBBBB.....',
+        '............BBBBBBBB.....',
+        '..........BBBBBBBB.......',
+        '........BBBBBBBB.........',
+        '......BBBBBBBB...........',
+        '....BBBBBBBB.............',
+        '..BBBBBBBB...............',
+        '.BBBBBBBB................',
+        '..BBBBBB.................',
+      ], { B: PAL.blue2 });
+      s.rect(19, 0, 4, 4, PAL.skin1);
+      s.px(23, 1, PAL.skin2); s.px(23, 3, PAL.skin2);
+    });
+    strokeLine(p, 26, 25, 38, 22, PAL.blue3);
+    strokeLine(p, 29, 29, 39, 24, PAL.purple3);
+    burst(p, 43, 21, PAL.orange2, 5);
+    burst(p, 43, 21, PAL.yellow1, 2);
+    p.px(43, 21, PAL.white);
+    spark(p, 54, 15, PAL.orange2);
+    spark(p, 56, 30, PAL.red2);
+  },
+
+  // 奥术屏障：带四枚符文的蓝色圆盾，将来袭火弹折向上方。
+  mageDefend(p) {
+    grad3(p, PAL.shadow, PAL.blue1, PAL.bgDark, 15, 36);
+    halo(p, 31, 23, 19, PAL.blue2);
+    disc(p, 31, 23, 15, PAL.blue1);
+    ring(p, 31, 23, 17, PAL.blue3);
+    ring(p, 31, 23, 13, PAL.gold3);
+    ring(p, 31, 23, 9, PAL.blue3);
+    for (const [x, y, dx, dy] of [[31, 7, 0, 3], [47, 23, -3, 0], [31, 39, 0, -3], [15, 23, 3, 0]] as const) {
+      strokeLine(p, x - dy, y + dx, x + dy, y - dx, PAL.gold2);
+      strokeLine(p, x, y, x + dx, y + dy, PAL.white);
+    }
+    strokeLine(p, 62, 30, 48, 25, PAL.red2, 1);
+    strokeLine(p, 61, 30, 48, 25, PAL.orange2);
+    burst(p, 48, 25, PAL.white, 3);
+    strokeLine(p, 49, 22, 55, 9, PAL.blue3);
+    spark(p, 55, 8, PAL.gold3);
+  },
+
+  // 聚能：四周蓝橙能流向中心收束，环与菱形符文逐层缩小。
+  focus(p) {
+    grad3(p, PAL.bgDark, PAL.purple1, PAL.blue1, 14, 36);
+    halo(p, 32, 23, 20, PAL.blue2);
+    for (const [x, y, c] of [
+      [4, 6, PAL.blue3], [31, 2, PAL.orange2], [59, 7, PAL.purple3], [61, 38, PAL.blue3],
+      [33, 46, PAL.orange1], [4, 40, PAL.purple3], [3, 22, PAL.gold3], [60, 22, PAL.orange2],
+    ] as const) strokeLine(p, x, y, 32, 23, c);
+    ring(p, 32, 23, 17, PAL.blue3);
+    ring(p, 32, 23, 12, PAL.orange2);
+    ring(p, 32, 23, 7, PAL.gold3);
+    stamp(p, 13, 13, 26, 17, s => {
+      s.draw([
+        '......w......',
+        '.....www.....',
+        '....wBBBw....',
+        '...wBBBBBw...',
+        '..wBBBGBBBw..',
+        '.wBBGGGGGBBw.',
+        'wBBGGWWWGGBBw',
+        '.wBBGGGGGBBw.',
+        '..wBBBGBBBw..',
+        '...wBBBBBw...',
+        '....wBBBw....',
+        '.....www.....',
+        '......w......',
+      ], { w: PAL.white, B: PAL.blue2, G: PAL.gold3, W: PAL.yellow1 });
+    });
+    spark(p, 32, 23, PAL.white);
+  },
+
+  // 灼热弹：高速火弹拥有清晰的蓝色魔力尾迹与炽白弹芯。
+  scorchBolt(p) {
+    grad3(p, PAL.bgDark, PAL.blue1, PAL.red1, 14, 37);
+    for (let i = 0; i < 27; i++) {
+      const x = 7 + i;
+      const spread = Math.max(1, Math.round((27 - i) * 0.12));
+      p.px(x, 23, i < 12 ? PAL.blue2 : PAL.purple3);
+      if (i % 3 === 0) { p.px(x, 23 - spread, PAL.blue3); p.px(x, 23 + spread, PAL.blue2); }
+    }
+    strokeLine(p, 10, 18, 31, 21, PAL.blue3);
+    strokeLine(p, 6, 29, 31, 25, PAL.purple2);
+    for (let r = 9; r >= 1; r--) {
+      disc(p, 43, 23, r, r > 7 ? PAL.red2 : r > 5 ? PAL.orange1 : r > 3 ? PAL.orange2 : r > 1 ? PAL.yellow1 : PAL.white);
+    }
+    strokeLine(p, 48, 17, 58, 10, PAL.orange1);
+    strokeLine(p, 50, 28, 60, 34, PAL.red2);
+    spark(p, 57, 21, PAL.yellow1);
+  },
+
+  // 火环：环形火焰包围暗色中心，四个方向各有更高的火舌。
+  fireRing(p) {
+    grad3(p, PAL.bgDark, PAL.red1, PAL.shadow, 14, 37);
+    halo(p, 32, 24, 21, PAL.orange1);
+    disc(p, 32, 24, 18, PAL.red2);
+    disc(p, 32, 24, 12, PAL.bgDark);
+    ring(p, 32, 24, 17, PAL.orange2);
+    ring(p, 32, 24, 14, PAL.yellow1);
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const r = 16 + (i % 4 === 0 ? 3 : i % 3 === 0 ? 1 : 0);
+      const x = Math.round(32 + Math.cos(a) * r);
+      const y = Math.round(24 + Math.sin(a) * r);
+      p.px(x, y, i % 2 ? PAL.orange2 : PAL.yellow1);
+      if (i % 5 === 0) p.px(x, y - 2, PAL.white);
+    }
+    stamp(p, 12, 18, 26, 21, s => {
+      s.draw([
+        '....BBBB....',
+        '..BBBBBBBB..',
+        '.BBBkkkkBBB.',
+        '.BBkwwwwkBB.',
+        '..BBkkkkBB..',
+        '...BBBBBB...',
+        '....BBBB....',
+        '...BBBBBB...',
+        '..BBBBBBBB..',
+        '..BBBBBBBB..',
+        '...BBBBBB...',
+        '...BB..BB...',
+        '..BB....BB..',
+      ], { B: PAL.blue1, k: PAL.shadow, w: PAL.blue3 });
+    });
+    spark(p, 8, 10, PAL.orange2);
+    spark(p, 56, 9, PAL.yellow1);
+  },
+
+  // 法力护盾：大型分面蓝晶盾，左侧能量流持续注入盾心。
+  manaShield(p) {
+    grad3(p, PAL.shadow, PAL.blue1, PAL.purple1, 15, 37);
+    strokeLine(p, 2, 13, 24, 21, PAL.purple3);
+    strokeLine(p, 3, 23, 23, 24, PAL.blue3);
+    strokeLine(p, 4, 35, 24, 28, PAL.gold3);
+    halo(p, 39, 23, 18, PAL.blue2);
+    stamp(p, 30, 39, 24, 4, s => {
+      s.draw([
+        '..........www..........',
+        '.......wwwBBBwww.......',
+        '....wwwBBBBBBBBBwww....',
+        '..wwBBBBBBBBBBBBBBBww..',
+        '.wBBBBBBBBBBBBBBBBBBBw.',
+        '.wBBBBBBBBBBBBBBBBBBBw.',
+        '.wBBBBBBBBBBBBBBBBBBBw.',
+        '..wBBBBBBBBBBBBBBBBBw..',
+        '..wBBBBBBBBBBBBBBBBBw..',
+        '...wBBBBBBBBBBBBBBBw...',
+        '...wBBBBBBBBBBBBBBBw...',
+        '....wBBBBBBBBBBBBBw....',
+        '....wBBBBBBBBBBBBBw....',
+        '.....wBBBBBBBBBBBw.....',
+        '.....wBBBBBBBBBBBw.....',
+        '......wBBBBBBBBBw......',
+        '.......wBBBBBBBw.......',
+        '........wBBBBBw........',
+        '.........wBBBw.........',
+        '..........wBw..........',
+        '...........w...........',
+      ], { w: PAL.blue3, B: PAL.blue2 });
+      strokeLine(s, 12, 4, 12, 18, PAL.white);
+      strokeLine(s, 4, 7, 12, 12, PAL.blue1);
+      strokeLine(s, 20, 7, 12, 12, PAL.gold3);
+      strokeLine(s, 7, 17, 12, 12, PAL.purple3);
+      strokeLine(s, 17, 17, 12, 12, PAL.blue1);
+    });
+    burst(p, 36, 23, PAL.white, 4);
+    spark(p, 58, 13, PAL.blue3);
+  },
+
+  // 余烬汲取：左侧燃烧目标的余烬被吸向右侧法力球。
+  emberDrain(p) {
+    grad3(p, PAL.bgDark, PAL.red1, PAL.purple1, 15, 37);
+    stamp(p, 18, 30, 5, 11, s => {
+      s.draw([
+        '.....rrrr........',
+        '...rrrrrrrr......',
+        '..rrrkkkkrrr.....',
+        '..rrkkkkkkrr.....',
+        '...rrkkkkrr......',
+        '....rrrrrr.......',
+        '.....rrrr........',
+        '....rrrrrr.......',
+        '...rrrrrrrr......',
+        '..rrrrrrrrrr.....',
+        '...rrrrrrrr......',
+        '....rrrrrr.......',
+        '....rrrrrr.......',
+        '.....rrrr........',
+        '....rr..rr.......',
+        '...rr....rr......',
+        '..rr......rr.....',
+      ], { r: PAL.red2, k: PAL.shadow });
+    });
+    flame(p, 14, 20, 13, 6);
+    disc(p, 51, 23, 10, PAL.blue1);
+    ring(p, 51, 23, 10, PAL.blue3);
+    disc(p, 51, 23, 5, PAL.purple2);
+    burst(p, 51, 23, PAL.gold3, 3);
+    const embers = [[20, 12], [23, 19], [19, 27], [25, 34], [31, 15], [34, 28], [40, 20]] as const;
+    for (let i = 0; i < embers.length; i++) {
+      const [x, y] = embers[i];
+      const tx = 47 - i;
+      const ty = 22 + (i % 3) - 1;
+      strokeLine(p, x, y, tx, ty, i % 2 ? PAL.orange2 : PAL.yellow1);
+      p.px(x, y, PAL.white);
+    }
+    spark(p, 58, 35, PAL.orange2);
+  },
+
+  // 熔核术：暗色岩壳包住炽热核心，橙黄裂纹贯穿球体。
+  moltenCore(p) {
+    grad3(p, PAL.bgDark, PAL.red1, PAL.stone1, 14, 37);
+    halo(p, 32, 23, 20, PAL.orange1);
+    disc(p, 32, 23, 16, PAL.black);
+    disc(p, 32, 23, 15, PAL.stone2);
+    disc(p, 32, 23, 11, PAL.red1);
+    disc(p, 32, 23, 7, PAL.orange2);
+    disc(p, 32, 23, 3, PAL.yellow1);
+    strokeLine(p, 31, 7, 28, 17, PAL.yellow1, 1);
+    strokeLine(p, 28, 17, 20, 23, PAL.orange2, 1);
+    strokeLine(p, 20, 23, 17, 31, PAL.red2, 1);
+    strokeLine(p, 34, 8, 37, 17, PAL.orange2, 1);
+    strokeLine(p, 37, 17, 48, 21, PAL.yellow1, 1);
+    strokeLine(p, 34, 26, 42, 36, PAL.orange2, 1);
+    strokeLine(p, 29, 27, 25, 38, PAL.red2, 1);
+    for (const [x, y, r] of [[10, 13, 2], [53, 10, 2], [55, 35, 3], [9, 37, 2]] as const) {
+      disc(p, x, y, r, PAL.red2); p.px(x, y, PAL.yellow1);
+    }
+    spark(p, 32, 23, PAL.white);
+  },
+
+  // 流星坠落：巨型陨石自右上斜坠左下，尾焰与地平线冲击同时可见。
+  meteorFall(p) {
+    grad3(p, PAL.bgDark, PAL.purple1, PAL.red1, 14, 35);
+    for (let i = 0; i < 28; i++) {
+      const x = 63 - i;
+      const y = 2 + Math.round(i * 0.62);
+      const width = Math.max(1, Math.round((28 - i) * 0.13));
+      disc(p, x, y, width, i < 9 ? PAL.red2 : i < 18 ? PAL.orange1 : PAL.yellow1);
+      if (i > 18) p.px(x, y, PAL.white);
+    }
+    disc(p, 34, 22, 10, PAL.black);
+    disc(p, 34, 22, 9, PAL.stone2);
+    p.rect(29, 17, 4, 3, PAL.red2);
+    p.rect(36, 20, 4, 4, PAL.orange1);
+    p.rect(31, 25, 3, 3, PAL.yellow1);
+    strokeLine(p, 0, 40, 64, 40, PAL.stone2, 2);
+    burst(p, 22, 39, PAL.yellow1, 10);
+    burst(p, 22, 39, PAL.white, 4);
+    strokeLine(p, 10, 45, 19, 40, PAL.red2);
+    strokeLine(p, 34, 40, 50, 46, PAL.orange1);
+    p.px(7, 31, PAL.orange2); p.px(54, 34, PAL.yellow1); p.px(59, 43, PAL.red2);
+  },
+};
+
+for (const [id, paint] of Object.entries(EXTRA_ILLUS)) {
+  illustrationPainters[id] = () => {
+    const p = new PixelCanvas(W, H);
+    paint(p);
+    return p;
+  };
+}
+
 /** 画指定卡的插画缓冲；未知 id 回退剑图案（不抛错） */
 export function paintIllustration(cardId: string): PixelCanvas {
   const make = illustrationPainters[cardId];

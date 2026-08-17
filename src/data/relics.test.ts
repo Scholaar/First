@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { RELICS, STARTER_RELIC } from './relics';
+import { RELICS, STARTER_RELIC, availableRewardRelics } from './relics';
 import { POTIONS } from './potions';
 import { EVENTS } from './events';
 import { CombatEngine } from '../core/combat';
@@ -8,8 +8,8 @@ import { CARDS, STARTER_DECK } from './cards';
 import { ENEMIES } from './enemies';
 
 describe('数据完整性', () => {
-  it('15遗物/5药水/6事件', () => {
-    expect(Object.keys(RELICS).length).toBe(15);
+  it('17遗物/5药水/6事件', () => {
+    expect(Object.keys(RELICS).length).toBe(17);
     expect(Object.keys(POTIONS).length).toBe(5);
     expect(EVENTS.length).toBe(6);
     expect(RELICS[STARTER_RELIC]).toBeDefined();
@@ -26,7 +26,7 @@ describe('数据完整性', () => {
 describe('遗物战斗钩子', () => {
   function eng(relics: string[], potions: string[] = []) {
     const deck = STARTER_DECK.map((id, i) => ({ uid: i + 1, defId: id, upgraded: false }));
-    const e = new CombatEngine({ hp: 50, maxHp: 80, deck, relics, potions, gold: 0 }, ['slime'], new RNG(3), CARDS, ENEMIES, RELICS, POTIONS);
+    const e = new CombatEngine({ hp: 50, maxHp: 80, deck, relics, potions, gold: 0, characterId: 'mage' }, ['slime'], new RNG(3), CARDS, ENEMIES, RELICS, POTIONS);
     e.start(); return e;
   }
   it('灰烬纹章首回合4能量', () => {
@@ -44,5 +44,20 @@ describe('遗物战斗钩子', () => {
     e.usePotion(0, e.enemies[0].uid);
     expect(e.enemies[0].hp).toBe(hp0 - 20);
     expect(e.potions.length).toBe(0);
+  });
+});
+
+describe('初始遗物隔离', () => {
+  it('三个初始遗物均不进入随机奖励池', () => {
+    for (const id of ['ashenEmblem', 'snakeFangClasp', 'emberCore']) {
+      expect(RELICS[id].starterOnly).toBe(true);
+      expect(RELICS[id].price).toBe(0);
+      expect(availableRewardRelics([])).not.toContain(id);
+    }
+  });
+  it('余烬核心首回合额外抽1张', () => {
+    const deck = [...STARTER_DECK, 'cleave'].map((defId, i) => ({ uid: i + 1, defId, upgraded: false }));
+    const e = new CombatEngine({ hp: 50, maxHp: 80, deck, relics: ['emberCore'], potions: [], gold: 0, characterId: 'mage' }, ['slime'], new RNG(3), CARDS, ENEMIES, RELICS, POTIONS);
+    e.start(); expect(e.hand.length).toBe(6);
   });
 });

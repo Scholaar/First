@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Scene, type Game } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { pixelButton, pixelPanel, heroPortrait } from '../art/uiArt';
+import { pixelButton, pixelPanel, characterPortrait } from '../art/uiArt';
 import { ParticleSystem } from '../engine/particles';
 import { sfx } from '../engine/audio';
 import { CardPickOverlay } from './cardPickOverlay';
@@ -33,7 +33,7 @@ export class RestScene extends Scene {
     this.addChild(this.particles);
 
     // 主角剪影受火光
-    const hs = heroPortrait();
+    const hs = characterPortrait(this.game.run!.characterId);
     this.heroSpr = new Sprite(hs);
     this.heroSpr.anchor.set(0.5, 1);
     this.heroSpr.scale.set(5.5);

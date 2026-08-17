@@ -6,12 +6,13 @@ import { pixelButton, pixelPanel, relicIcon, potionIcon } from '../art/uiArt';
 import { cardIllustration } from '../art/cardArt';
 import { cardFrame, ILLUS_WINDOW, NAME_BAR, DESC_AREA, COST_GEM, FRAME_W, FRAME_H } from '../art/uiArt';
 import { CARDS, cardPool } from '../data/cards';
-import { RELICS } from '../data/relics';
+import { RELICS, availableRewardRelics } from '../data/relics';
 import { POTIONS } from '../data/potions';
 import { RNG } from '../core/rng';
 import { tween, tweenAsync, delay } from '../engine/tween';
 import { sfx } from '../engine/audio';
 import { CardPickOverlay } from './cardPickOverlay';
+import { confirmOverlay } from '../ui/confirmOverlay';
 
 // 奖励场景：打完战斗后发放金币、卡牌三选一、遗物、药水。
 // 参数: { kind: 'normal'|'elite'|'boss'; goldStolen?: number }
@@ -66,7 +67,7 @@ export class RewardScene extends Scene {
     run.save();
 
     // 卡牌（3选1）
-    this.cardOptions = cardPool(rng, 3);
+    this.cardOptions = cardPool(rng, run.characterId, 3);
     if (this.kind === 'elite') {
       // 精英: 保证至少1张uncommon+
       let rerollCount = 0;
@@ -74,7 +75,7 @@ export class RewardScene extends Scene {
         rerollCount < 20 &&
         this.cardOptions.every(id => CARDS[id]?.rarity === 'common')
       ) {
-        this.cardOptions = cardPool(rng, 3);
+        this.cardOptions = cardPool(rng, run.characterId, 3);
         rerollCount++;
       }
     } else if (this.kind === 'boss') {
@@ -84,14 +85,14 @@ export class RewardScene extends Scene {
         rerollCount < 20 &&
         this.cardOptions.every(id => CARDS[id]?.rarity !== 'rare')
       ) {
-        this.cardOptions = cardPool(rng, 3);
+        this.cardOptions = cardPool(rng, run.characterId, 3);
         rerollCount++;
       }
     }
 
     // 精英额外遗物
     if (this.kind === 'elite') {
-      const allRelics = Object.keys(RELICS).filter(id => !run.relics.includes(id) && RELICS[id].price > 0);
+      const allRelics = availableRewardRelics(run.relics);
       if (allRelics.length > 0) this.relicId = rng.pick(allRelics);
     }
 
@@ -234,13 +235,7 @@ export class RewardScene extends Scene {
     // ---- 继续 ----
     const continueY = VH / 2 + panelH / 2 - 60;
     this.continueBtn = this.makeButton(VW / 2, continueY,
-      this.kind === 'boss' ? '查看结算' : '返回地图', () => {
-        if (this.kind === 'boss') {
-          this.game.goto('gameover', { win: true });
-        } else {
-          this.game.goto('map');
-        }
-      });
+      this.kind === 'boss' ? '查看结算' : '返回地图', () => this.tryContinue());
     this.continueBtn.position.set(VW / 2 - 70, continueY);
     this.continueBtn.alpha = 0.4;
     this.continueBtn.eventMode = 'none';
@@ -312,12 +307,32 @@ export class RewardScene extends Scene {
     });
   }
 
+  hasUnclaimedRewards(): string[] {
+    const missing: string[] = [];
+    if (!this.cardPicked && this.cardOptions.length > 0) missing.push('一张卡牌奖励');
+    if (this.relicId && !this.relicCollected) missing.push(`遗物“${RELICS[this.relicId]?.name ?? this.relicId}”`);
+    if (this.potionId && !this.potionCollected && (this.game.run?.potions.length ?? 3) < 3) missing.push(`药水“${POTIONS[this.potionId]?.name ?? this.potionId}”`);
+    return missing;
+  }
+
+  private leaveReward(): void {
+    if (this.kind === 'boss') this.game.goto('gameover', { win: true });
+    else this.game.goto('map');
+  }
+
+  private tryContinue(): void {
+    const missing = this.hasUnclaimedRewards();
+    if (missing.length === 0) { this.leaveReward(); return; }
+    this.addChild(confirmOverlay({
+      title: '放弃未领取奖励？',
+      message: `离开后将失去：\n${missing.map(v => `• ${v}`).join('\n')}`,
+      confirmLabel: '放弃并离开', cancelLabel: '继续选择', danger: true,
+      onConfirm: () => this.leaveReward(),
+    }));
+  }
+
   private checkContinue(): void {
-    // Card rewards are optional: leaving the scene without choosing one is equivalent to skipping it.
-    const requiredRewardsCollected = this.goldCollected &&
-      (this.relicId === null || this.relicCollected) &&
-      (this.potionId === null || this.potionCollected);
-    if (requiredRewardsCollected && this.continueBtn) {
+    if (this.goldCollected && this.continueBtn) {
       this.continueBtn.alpha = 1;
       this.continueBtn.eventMode = 'static';
       this.continueBtn.cursor = 'pointer';

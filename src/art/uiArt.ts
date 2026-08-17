@@ -1,8 +1,9 @@
 import { Container, Sprite, Texture } from 'pixi.js';
-import type { CardType, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
+import type { CardType, CharacterId, IntentKind, NodeType, Rarity, StatusId } from '../core/types';
 import { PAL } from './palette';
 import { PixelCanvas } from './pixel';
 import { disc, flame, halo, ring, spark, stamp } from './cardArt';
+import { characterPainters } from './sprites';
 
 // 全套 UI 像素美术：整卡框 / 能量球 / 意图·状态·节点·遗物·药水图标 / 石质按钮 /
 // 深色面板 / 战斗与地图背景 / 主角头像。
@@ -945,6 +946,14 @@ const RELIC: Record<string, (p: PixelCanvas) => void> = {
     ], { G: PAL.gold2, g: PAL.gold1, t: PAL.gold3, u: PAL.gold1, U: PAL.bronze }, 3, 2);
     p.px(5, 3, PAL.white); p.px(4, 7, PAL.gold3);
   },
+  snakeFangClasp(p) {
+    p.rect(3, 3, 10, 10, PAL.green1); p.rect(5, 5, 6, 6, PAL.poison);
+    p.px(4, 2, PAL.silver); p.px(11, 2, PAL.silver); p.px(7, 12, PAL.purple2); p.px(8, 13, PAL.purple3);
+  },
+  emberCore(p) {
+    p.rect(4, 4, 8, 8, PAL.orange1); p.rect(6, 2, 4, 12, PAL.orange2);
+    p.rect(2, 6, 12, 4, PAL.gold2); p.rect(7, 5, 2, 6, PAL.yellow1);
+  },
 };
 
 export function paintRelicIcon(id: string): PixelCanvas {
@@ -1288,6 +1297,73 @@ export function paintParchment(): PixelCanvas {
   return p;
 }
 
+
+export function paintCharacterPortrait(id: CharacterId): PixelCanvas {
+  if (id === 'knight') return paintHeroPortrait();
+  const p = new PixelCanvas(32, 32);
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) p.px(x, y, y < 17 ? PAL.bgDark : PAL.bgMid);
+  }
+  const source = characterPainters[id].idle();
+  // Crop the detailed combat sprite around its head and upper torso.
+  for (let y = 0; y < 30; y++) {
+    for (let x = 0; x < 30; x++) {
+      const color = source.getPx(x + 10, y + 6);
+      if (color !== null) p.px(x + 1, y + 1, color);
+    }
+  }
+  p.rect(1, 29, 30, 2, id === 'assassin' ? PAL.purple2 : PAL.gold2);
+  p.px(2, 2, id === 'assassin' ? PAL.poison : PAL.orange2);
+  p.px(29, 2, id === 'assassin' ? PAL.green3 : PAL.yellow1);
+  return p;
+}
+
+export function paintCharacterSelectArt(id: CharacterId): PixelCanvas {
+  const p = new PixelCanvas(96, 112);
+  const accent = id === 'knight' ? PAL.red1 : id === 'assassin' ? PAL.purple2 : PAL.orange2;
+  const secondary = id === 'knight' ? PAL.silver : id === 'assassin' ? PAL.poison : PAL.blue3;
+
+  p.rect(0, 0, 96, 112, PAL.bgDark);
+  p.rect(5, 5, 86, 102, PAL.bgMid);
+  p.rect(8, 8, 80, 96, PAL.shadow);
+  p.rect(10, 10, 76, 2, accent);
+  p.rect(10, 100, 76, 2, accent);
+  p.rect(10, 12, 2, 88, PAL.stone2);
+  p.rect(84, 12, 2, 88, PAL.stone2);
+
+  // Copy the detailed 48x64 combat sprite into the centre of the selection card.
+  const source = characterPainters[id].idle();
+  const ox = 24;
+  const oy = 25;
+  for (let y = 0; y < source.h; y++) {
+    for (let x = 0; x < source.w; x++) {
+      const color = source.getPx(x, y);
+      if (color !== null) p.px(ox + x, oy + y, color);
+    }
+  }
+
+  // Pedestal and character-specific ambient marks.
+  p.rect(18, 90, 60, 3, PAL.black);
+  p.rect(25, 93, 46, 2, PAL.stone2);
+  p.px(15, 30, secondary);
+  p.px(18, 24, accent);
+  p.px(78, 28, secondary);
+  p.px(81, 36, accent);
+  p.px(14, 72, accent);
+  p.px(80, 68, secondary);
+  return p;
+}
+
+export function paintCharacterSkillIcon(id: CharacterId): PixelCanvas {
+  const p = new PixelCanvas(32, 32);
+  p.rect(1, 1, 30, 30, PAL.bgMid);
+  if (id === 'knight') { p.rect(8, 5, 16, 20, PAL.silver); p.rect(12, 9, 8, 12, PAL.gray2); }
+  else if (id === 'assassin') { p.rect(5, 14, 22, 5, PAL.poison); p.rect(12, 6, 8, 20, PAL.purple2); }
+  else { p.rect(7, 7, 18, 18, PAL.orange2); p.rect(11, 3, 10, 26, PAL.yellow1); }
+  p.outline(PAL.black);
+  return p;
+}
+
 // ---------------------------------------------------------------- 纹理缓存与公开 API
 const cache = new Map<string, Texture>();
 
@@ -1346,9 +1422,11 @@ export function potionIcon(id: string): Texture {
 }
 
 /** 主角头像 32×32 */
-export function heroPortrait(): Texture {
-  return tex('portrait', paintHeroPortrait);
-}
+export function characterPortrait(id: CharacterId): Texture { return tex(`portrait:${id}`, () => paintCharacterPortrait(id)); }
+export function characterSelectArt(id: CharacterId): Texture { return tex(`select:${id}`, () => paintCharacterSelectArt(id)); }
+export function characterSkillIcon(id: CharacterId): Texture { return tex(`skill:${id}`, () => paintCharacterSkillIcon(id)); }
+
+export function heroPortrait(): Texture { return characterPortrait('knight'); }
 
 /**
  * 战斗背景（1600×900 就绪）：远景石壁(far) → 地面(floor) → 立柱火把(mid)。

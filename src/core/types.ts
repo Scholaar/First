@@ -2,17 +2,22 @@
 export type CardType = 'attack' | 'skill' | 'power';
 export type Rarity = 'starter' | 'common' | 'uncommon' | 'rare';
 export type TargetMode = 'enemy' | 'allEnemies' | 'self';
+export type CharacterId = 'knight' | 'assassin' | 'mage';
+export type CardOwner = CharacterId | 'neutral';
+export type CharacterComplexity = '易上手' | '需规划' | '高策略';
 
 export interface CardDef {
   id: string;
   name: string;
+  owner: CardOwner;
   type: CardType;
   rarity: Rarity;
   cost: number;            // 升级不改费的卡填相同值
   upCost?: number;         // 升级后费用（可选）
   target: TargetMode;
   exhaust?: boolean;       // 消耗
-  noExhaustWhenUpgraded?: boolean; // 升级后不再消耗（配合 exhaust: true）
+  noExhaustWhenUpgraded?: boolean;
+  preservesFocus?: boolean; // 升级后不再消耗（配合 exhaust: true）
   desc: string;            // 中文描述，{d}=伤害 {b}=格挡 {m}=其他数值占位
   // 数值表：base/upgraded 两套，效果函数从这里取数
   v: Record<string, [number, number]>;
@@ -41,10 +46,44 @@ export interface EffectCtx {
   playerStatus: (st: StatusId) => number;       // 玩家状态层数（heavyBlade 用）
   maxHpValue: () => number;                     // 玩家最大生命值（治疗药水按百分比回复用）
   isDead: (uid: number) => boolean;             // 目标是否已死亡（feed 用）
+  targetStatus: (st: StatusId) => number;
+  comboValue: () => number;
+  gainFocus: (amount: number) => void;
+  wasFocusDiscounted: () => boolean;
   targetUid?: number;                           // 指向性卡的目标
 }
 
 // ---------- 状态 ----------
+export type CharacterPassiveDef =
+  | { kind: 'firstBlockBonus'; name: string; desc: string; amount: number }
+  | { kind: 'firstSingleAttackPoison'; name: string; desc: string; amount: number }
+  | { kind: 'firstBurnDraw'; name: string; desc: string; cards: number };
+
+export type CharacterSkillDef =
+  | { kind: 'warCry'; id: 'warCry'; name: string; desc: string; target: 'self'; block: number; energy: number }
+  | { kind: 'poisonCatalyst'; id: 'poisonCatalyst'; name: string; desc: string; target: 'enemy' }
+  | { kind: 'burnDetonate'; id: 'burnDetonate'; name: string; desc: string; target: 'enemy'; multiplier: number };
+
+export interface CharacterDef {
+  id: CharacterId;
+  name: string;
+  maxHp: number;
+  complexity: CharacterComplexity;
+  tags: [string, string, string];
+  summary: string;
+  starterDeck: string[];
+  starterRelic: string;
+  passive: CharacterPassiveDef;
+  skill: CharacterSkillDef;
+  skillChargeMax: 6;
+  skillChargeStart: 3;
+}
+
+export type ActionBlockReason =
+  | 'combatOver' | 'notInHand' | 'energy' | 'noEnemy' | 'invalidTarget'
+  | 'skillCharge' | 'skillUsed' | 'requiresPoison' | 'requiresBurn';
+export interface ActionAvailability { ok: boolean; reason?: ActionBlockReason; }
+
 export type StatusId = 'strength' | 'dexterity' | 'weak' | 'vulnerable' | 'poison' | 'burn' | 'regen' | 'thorns' | 'ritual' | 'metallicize' | 'barricade' | 'demonForm';
 
 // ---------- 战斗单位 ----------
@@ -105,6 +144,12 @@ export type CombatEvent =
   | { kind: 'combatStart'; enemies: { uid: number; defId: string; hp: number; maxHp: number }[] }
   | { kind: 'turnStart'; who: 'player' | 'enemy'; turn: number }
   | { kind: 'energy'; value: number }
+  | { kind: 'skillCharge'; value: number; max: number }
+  | { kind: 'combo'; value: number }
+  | { kind: 'focus'; value: number }
+  | { kind: 'characterPassive'; characterId: CharacterId; targetUid?: number }
+  | { kind: 'characterSkill'; characterId: CharacterId; skillId: string; targetUid?: number }
+  | { kind: 'goldGained'; amount: number; total: number }
   | { kind: 'draw'; card: CardInstance }
   | { kind: 'shuffle' }
   | { kind: 'playCard'; card: CardInstance; targetUid?: number }
@@ -142,7 +187,9 @@ export interface RelicDef {
   firstTurnExtraDraw?: number; // 每场战斗第1回合额外抽牌（疾行之靴）
   maxEnergyBonus?: number;     // 能量上限加成（能量核心）
   strengthBonus?: number;      // 玩家获得正向力量时额外+N（泰坦之握）
-  firstAttackPoison?: number;  // 每场战斗第一张攻击牌附加中毒N（蛇毒指环）
+  firstAttackPoison?: number;
+  firstPoisonKillGold?: number;
+  starterOnly?: boolean;  // 每场战斗第一张攻击牌附加中毒N（蛇毒指环）
 }
 
 // ---------- 药水 ----------
@@ -167,6 +214,7 @@ export interface EventDef { id: string; name: string; desc: string; choices: Eve
 
 // ---------- 单局状态（run.ts 实现类，这里是接口给 data 层用） ----------
 export interface RunLike {
+  characterId: CharacterId;
   hp: number; maxHp: number; gold: number;
   deck: CardInstance[]; relics: string[]; potions: string[];
   addCard(defId: string): void;

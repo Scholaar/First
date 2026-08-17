@@ -8,6 +8,7 @@ export async function initApp(): Promise<{ app: Application; root: Container }> 
   const app = new Application();
   await app.init({ width: VW, height: VH, background: 0x0a0a12, antialias: false });
   document.body.appendChild(app.canvas);
+  app.canvas.addEventListener('contextmenu', event => event.preventDefault());
 
   const root = new Container();
   app.stage.addChild(root);

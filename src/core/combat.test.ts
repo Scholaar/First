@@ -5,22 +5,22 @@ import type { CardDef, EnemyDef, CardInstance, RelicDef } from './types';
 
 const TCARDS: Record<string, CardDef> = {
   strike: {
-    id: 'strike', name: '打击', type: 'attack', rarity: 'starter', cost: 1, target: 'enemy',
+    id: 'strike', name: '打击', owner: 'neutral', type: 'attack', rarity: 'starter', cost: 1, target: 'enemy',
     desc: '造成{d}点伤害。', v: { d: [6, 9] },
     play: c => c.attack(c.targetUid!, c.n('d'), 1, 'slash'),
   },
   defend: {
-    id: 'defend', name: '防御', type: 'skill', rarity: 'starter', cost: 1, target: 'self',
+    id: 'defend', name: '防御', owner: 'neutral', type: 'skill', rarity: 'starter', cost: 1, target: 'self',
     desc: '获得{b}点格挡。', v: { b: [5, 8] },
     play: c => c.gainBlock(c.n('b')),
   },
   bash: {
-    id: 'bash', name: '重斩', type: 'attack', rarity: 'starter', cost: 2, target: 'enemy',
+    id: 'bash', name: '重斩', owner: 'neutral', type: 'attack', rarity: 'starter', cost: 2, target: 'enemy',
     desc: '造成{d}点伤害，施加{m}层易伤。', v: { d: [8, 10], m: [2, 3] },
     play: c => { c.attack(c.targetUid!, c.n('d'), 1, 'heavy'); c.applyStatus(c.targetUid!, 'vulnerable', c.n('m')); },
   },
   poisonCard: {
-    id: 'poisonCard', name: '淬毒', type: 'skill', rarity: 'common', cost: 0, target: 'enemy',
+    id: 'poisonCard', name: '淬毒', owner: 'neutral', type: 'skill', rarity: 'common', cost: 0, target: 'enemy',
     desc: '施加{m}层中毒。', v: { m: [4, 6] },
     play: c => c.applyStatus(c.targetUid!, 'poison', c.n('m')),
   },
@@ -42,7 +42,7 @@ function deck(ids: string[]): CardInstance[] {
   return ids.map((id, i) => ({ uid: i + 1, defId: id, upgraded: false }));
 }
 function player(deckIds: string[]): CombatPlayerInit {
-  return { hp: 80, maxHp: 80, deck: deck(deckIds), relics: [], potions: [], gold: 100 };
+  return { hp: 80, maxHp: 80, deck: deck(deckIds), relics: [], potions: [], gold: 100, characterId: 'mage' as const };
 }
 function engine(deckIds: string[], enemyIds = ['dummy'], seed = 42) {
   const e = new CombatEngine(player(deckIds), enemyIds, new RNG(seed), TCARDS, TENEMIES, TRELICS);

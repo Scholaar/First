@@ -7,11 +7,11 @@ import { tween, tweenAsync, delay } from '../engine/tween';
 import { sfx, setMuted, isMuted } from '../engine/audio';
 import { ParticleSystem } from '../engine/particles';
 import { PAL } from '../art/palette';
-import { heroSprites, enemySprites } from '../art/sprites';
+import { characterSprites, enemySprites, type UnitSprites } from '../art/sprites';
 import { cardIllustration } from '../art/cardArt';
 import {
   cardFrame, energyOrb, intentIcon, statusIcon, pixelButton, pixelPanel,
-  relicIcon, potionIcon, heroPortrait, combatBackground, TORCH_POINTS,
+  relicIcon, potionIcon, characterPortrait, characterSkillIcon, combatBackground, TORCH_POINTS,
   ILLUS_WINDOW, NAME_BAR, DESC_AREA, COST_GEM, FRAME_W, FRAME_H,
 } from '../art/uiArt';
 import { FxLayer } from '../fx/effects';
@@ -24,6 +24,8 @@ import { ENEMIES } from '../data/enemies';
 import { RELICS } from '../data/relics';
 import { POTIONS } from '../data/potions';
 import { STATUS_META } from '../data/statuses';
+import { CHARACTERS } from '../data/characters';
+import { actionBlockReasonText, formatCharacterPassive, formatCharacterSkill } from '../ui/formatters';
 
 // 战斗场景（Task 13）：
 //   布局 —— combatBackground + 火把火焰/浮尘粒子；主角 (320,470)，敌人自 (1180,470)
@@ -48,6 +50,7 @@ const HAND_CENTER = { x: 800, y: 860 };
 const HAND_RADIUS = 1400;   // 大半径平扇：5°/卡时相邻间距 ≈122px，卡面可读
 const CARD_SCALE = 1.35;
 const HOVER_MUL = 1.35;
+const HOVER_Y = HAND_CENTER.y - 60; // 悬停卡统一抬到安全高度，避免扇形边缘卡的描述被屏幕底边裁切
 const DRAW_PILE_POS = { x: 70, y: 852 };
 const DISCARD_PILE_POS = { x: 1548, y: 852 };
 const ENERGY_POS = { x: 180, y: 760 };
@@ -155,15 +158,16 @@ class CardView extends Container {
   }
 
   /** 依当前力量/敏捷/虚弱重算描述与费用；affordable=false 整卡变灰 */
-  refresh(str: number, dex: number, weak: boolean, affordable: boolean): void {
+  refresh(str: number, dex: number, weak: boolean, affordable: boolean, effectiveCost?: number, selected = false): void {
     const def = CARDS[this.card.defId];
     this.nameText.text = def.name + (this.card.upgraded ? '+' : '');
     this.nameText.style.fill = this.card.upgraded ? PAL.green3 : PAL.white;
     const cost = this.card.upgraded && def.upCost !== undefined ? def.upCost : def.cost;
-    this.costText.text = String(cost);
+    this.costText.text = String(effectiveCost ?? cost);
+    this.costText.style.fill = effectiveCost !== undefined && effectiveCost < cost ? PAL.orange2 : affordable ? PAL.white : PAL.red2;
     this.descBox.removeChildren().forEach(c => c.destroy());
     const texts = flowText(this.descBox, descSegments(this.card, str, dex, weak), DESC_AREA.x + 2, DESC_AREA.y + 3, DESC_AREA.w - 4, 11);
-    const tint = affordable ? 0xffffff : 0x777777;
+    const tint = selected ? 0xffeeaa : affordable ? 0xffffff : 0x777777;
     for (const t of [...this.tintables, ...texts]) t.tint = tint;
   }
 
@@ -178,6 +182,7 @@ class CardView extends Container {
 // ---------------------------------------------------------------- 单位视图
 class UnitView extends Container {
   sprite: Sprite;
+  private spriteSet: UnitSprites;
   baseX: number;
   baseY: number;
   breathe: number;   // 呼吸相位偏移
@@ -194,11 +199,14 @@ class UnitView extends Container {
   private spriteH: number;
 
   constructor(
-    uid: number | 'player', idle: Texture, scale: number, x: number, y: number,
+    uid: number | 'player', sprites: UnitSprites, x: number, y: number,
     isEnemy: boolean, onTip: (txt: string, gx: number, gy: number) => void, offTip: () => void,
   ) {
     super();
     this.unitRef = uid;
+    this.spriteSet = sprites;
+    const idle = sprites.idle;
+    const scale = sprites.scale;
     this.baseX = x;
     this.baseY = y;
     this.breathe = Math.random() * Math.PI * 2;
@@ -260,6 +268,10 @@ class UnitView extends Container {
       this.addChild(this.intentBox);
     }
     this.refreshBars({ hp: 1, maxHp: 1, block: 0, statuses: {} }, onTip, offTip);
+  }
+
+  setPose(kind: 'idle' | 'action' | 'hurt' | 'dead'): void {
+    this.sprite.texture = this.spriteSet[kind];
   }
 
   refreshBars(
@@ -331,7 +343,10 @@ export class CombatScene extends Scene {
 
   private cardViews = new Map<number, CardView>();
   private hoveredUid: number | null = null;
+  private pressedCard: { uid: number; startX: number; startY: number } | null = null;
   private drag: { view: CardView; needsEnemy: boolean } | null = null;
+  private selectedCardUid: number | null = null;
+  private skillTargeting = false;
   private dragHoverEnemy: number | null = null;
   private targetHighlight = new Graphics();
   private potionTargeting: number | null = null;   // 选目标中的药水槽位
@@ -347,6 +362,8 @@ export class CombatScene extends Scene {
   private tooltipText!: Text;
   private tooltipBg!: Graphics;
   private hintText!: Text;
+  private skillButton!: Container;
+  private skillChargeText!: Text;
 
   constructor(game: Game) { super(game); }
 
@@ -359,7 +376,7 @@ export class CombatScene extends Scene {
     this.engine = new CombatEngine(
       {
         hp: run.hp, maxHp: run.maxHp, deck: run.deck.map(c => ({ ...c })),
-        relics: [...run.relics], potions: [...run.potions], gold: run.gold,
+        relics: [...run.relics], potions: [...run.potions], gold: run.gold, characterId: run.characterId,
       },
       p.enemies, new RNG((Math.random() * 0xffffffff) >>> 0), CARDS, ENEMIES, RELICS, POTIONS,
     );
@@ -374,8 +391,8 @@ export class CombatScene extends Scene {
     this.handLayer.sortableChildren = true;
 
     // —— 主角 ——
-    const hs = heroSprites();
-    this.hero = new UnitView('player', hs.idle, hs.scale, HERO_POS.x, HERO_POS.y, false,
+    const hs = characterSprites(run.characterId);
+    this.hero = new UnitView('player', hs, HERO_POS.x, HERO_POS.y, false,
       (t2, x, y) => this.showTip(t2, x, y), () => this.hideTip());
     this.unitLayer.addChild(this.hero);
 
@@ -397,6 +414,7 @@ export class CombatScene extends Scene {
     this.on('pointerup', ev => void this.onPointerUp(ev.global.x, ev.global.y));
     this.on('pointerupoutside', ev => void this.onPointerUp(ev.global.x, ev.global.y));
     this.on('rightdown', () => this.cancelTargeting());
+    this.on('pointertap', ev => { if (ev.target === this && !this.drag && !this.pressedCard) this.cancelTargeting(); });
 
     // 进场演出 + 首回合事件流
     void (async () => {
@@ -422,7 +440,7 @@ export class CombatScene extends Scene {
       x = ENEMY_X0 - this.enemySlot * ENEMY_GAP; y = ENEMY_Y;
     }
     this.enemySlot++;
-    const v = new UnitView(e.uid, spr.idle, spr.scale, x, y, true,
+    const v = new UnitView(e.uid, spr, x, y, true,
       (t, gx, gy) => this.showTip(t, gx, gy), () => this.hideTip());
     v.eventMode = 'static';
     v.on('pointertap', () => this.onEnemyTap(e.uid));
@@ -441,9 +459,12 @@ export class CombatScene extends Scene {
   // ---------------------------------------------------------------- UI 构建
   private buildUi(): void {
     // 左上：头像 + HP + 金币
-    const portrait = new Sprite(heroPortrait());
+    const portrait = new Sprite(characterPortrait(this.game.run!.characterId));
     portrait.scale.set(2.5);
     portrait.position.set(20, 18);
+    portrait.eventMode = 'static';
+    portrait.on('pointerover', () => { const c = CHARACTERS[this.game.run!.characterId]; this.showTip(formatCharacterPassive(c), portrait.getGlobalPosition().x, portrait.getGlobalPosition().y + 80); });
+    portrait.on('pointerout', () => this.hideTip());
     this.hpTextTop = new Text({
       text: '', style: { fontSize: 22, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.red2, stroke: { color: PAL.black, width: 4 } },
     });
@@ -465,6 +486,21 @@ export class CombatScene extends Scene {
     this.energyText.anchor.set(0.5);
     this.energyText.position.set(ENERGY_POS.x, ENERGY_POS.y + 6);
     this.uiLayer.addChild(orb, this.energyText);
+
+    // Character skill
+    const character = CHARACTERS[this.game.run!.characterId];
+    this.skillButton = new Container();
+    this.skillButton.position.set(ENERGY_POS.x + 145, ENERGY_POS.y - 5);
+    const skillBg = new Graphics().roundRect(-62, -48, 124, 96, 10).fill(PAL.bgMid).stroke({ width: 3, color: PAL.gold1 });
+    const skillIcon = new Sprite(characterSkillIcon(character.id)); skillIcon.anchor.set(0.5); skillIcon.scale.set(1.8); skillIcon.position.set(0, -8);
+    this.skillChargeText = new Text({ text: '', style: { fontSize: 15, fontFamily: 'sans-serif', fontWeight: 'bold', fill: PAL.white } });
+    this.skillChargeText.anchor.set(0.5); this.skillChargeText.position.set(0, 34);
+    this.skillButton.addChild(skillBg, skillIcon, this.skillChargeText);
+    this.skillButton.eventMode = 'static'; this.skillButton.cursor = 'pointer';
+    this.skillButton.on('pointertap', ev => { ev.stopPropagation(); void this.onSkillTap(); });
+    this.skillButton.on('pointerover', () => this.showTip(formatCharacterSkill(character, this.engine.skillCharge, this.engine.skillUsedThisTurn), this.skillButton.getGlobalPosition().x, this.skillButton.getGlobalPosition().y + 50));
+    this.skillButton.on('pointerout', () => this.hideTip());
+    this.uiLayer.addChild(this.skillButton);
 
     // 结束回合按钮
     const btn = new Container();
@@ -567,6 +603,7 @@ export class CombatScene extends Scene {
     this.refreshUnitBars();
     this.refreshIntents();
     this.refreshEnergy();
+    this.refreshSkill();
     this.refreshPiles();
     this.refreshTopBar();
     this.refreshRelics();
@@ -593,6 +630,12 @@ export class CombatScene extends Scene {
     this.energyText.text = `${this.engine.player.energy}/${this.engine.player.maxEnergy}`;
   }
 
+  private refreshSkill(): void {
+    if (!this.skillChargeText) return;
+    this.skillChargeText.text = this.engine.skillUsedThisTurn ? '本回合已使用' : `技力 ${this.engine.skillCharge}/${this.engine.skillChargeMax}`;
+    this.skillButton.alpha = this.engine.skillCharge >= this.engine.skillChargeMax && !this.engine.skillUsedThisTurn ? 1 : 0.55;
+  }
+
   private refreshPiles(): void {
     this.drawCount.text = String(this.engine.drawPile.length);
     this.discardCount.text = String(this.engine.discardPile.length);
@@ -600,7 +643,7 @@ export class CombatScene extends Scene {
 
   private refreshTopBar(): void {
     this.hpTextTop.text = `❤ ${Math.max(0, this.engine.player.hp)}/${this.engine.player.maxHp}`;
-    const gold = (this.game.run?.gold ?? 0) - this.engine.goldStolen;
+    const gold = (this.game.run?.gold ?? 0) - this.engine.goldStolen + this.engine.bonusGold;
     this.goldText.text = `◆ ${gold}`;
   }
 
@@ -648,7 +691,8 @@ export class CombatScene extends Scene {
     const dex = this.engine.player.statuses.dexterity ?? 0;
     const weak = (this.engine.player.statuses.weak ?? 0) > 0;
     for (const [uid, v] of this.cardViews) {
-      v.refresh(str, dex, weak, this.engine.canPlay(uid));
+      const availability = this.engine.cardAvailability(uid);
+      v.refresh(str, dex, weak, availability.ok, this.engine.cardCost(uid), this.selectedCardUid === uid);
     }
     this.layoutHand();
   }
@@ -670,8 +714,10 @@ export class CombatScene extends Scene {
       let rot = a;
       let scale = CARD_SCALE;
       let z = i;
-      if (i === hoverIdx) {
-        y -= 60;
+      if (i === hoverIdx || card.uid === this.selectedCardUid) {
+        // 扇形边缘的基准 y 更低，若只做相对上移，放大后的第二行描述会越过屏幕底边。
+        // 使用与中央卡一致的绝对悬停高度，让不同扇形位置拥有相同的可视区域。
+        y = HOVER_Y;
         scale = CARD_SCALE * HOVER_MUL;
         rot = 0;
         z = 100;
@@ -693,9 +739,10 @@ export class CombatScene extends Scene {
     const v = new CardView(card);
     const str = this.engine.player.statuses.strength ?? 0;
     const dex = this.engine.player.statuses.dexterity ?? 0;
-    v.refresh(str, dex, (this.engine.player.statuses.weak ?? 0) > 0, this.engine.canPlay(card.uid));
+    const availability = this.engine.cardAvailability(card.uid);
+    v.refresh(str, dex, (this.engine.player.statuses.weak ?? 0) > 0, availability.ok, this.engine.cardCost(card.uid), this.selectedCardUid === card.uid);
     v.on('pointerover', () => {
-      if (this.busy || this.drag) return;
+      if (this.busy || this.drag || this.pressedCard) return;
       this.hoveredUid = card.uid;
       this.layoutHand();
     });
@@ -705,16 +752,11 @@ export class CombatScene extends Scene {
         if (!this.drag) this.layoutHand();
       }
     });
-    v.on('pointerdown', () => {
-      if (this.busy || this.drag || this.potionTargeting !== null) return;
-      if (!this.engine.canPlay(card.uid)) return;
-      const def = CARDS[card.defId];
-      this.drag = { view: v, needsEnemy: def.target === 'enemy' };
-      this.hoveredUid = null;
-      v.zIndex = 200;
-      tween(v.scale, { x: 1.0, y: 1.0 }, 0.1);
-      tween(v, { rotation: 0 }, 0.1);
-      this.layoutHand();
+    v.on('pointerdown', ev => {
+      if (this.busy || this.drag || this.potionTargeting !== null || this.skillTargeting) return;
+      const availability = this.engine.cardAvailability(card.uid);
+      if (!availability.ok) { this.showFeedback(actionBlockReasonText(availability.reason)); return; }
+      this.pressedCard = { uid: card.uid, startX: ev.global.x, startY: ev.global.y };
     });
     this.cardViews.set(card.uid, v);
     this.handLayer.addChild(v);
@@ -733,24 +775,34 @@ export class CombatScene extends Scene {
     return null;
   }
 
-  private setEnemyHighlight(uid: number | null): void {
-    this.dragHoverEnemy = uid;
-    if (uid === null) {
-      this.targetHighlight.visible = false;
-      return;
+  private setTargetHighlights(legal: Set<number>, hovered?: number): void {
+    this.dragHoverEnemy = hovered ?? null;
+    this.targetHighlight.clear();
+    for (const uid of legal) {
+      const v = this.enemyViews.get(uid); if (!v) continue;
+      const b = v.sprite.getBounds(); const tl = this.unitLayer.toLocal({ x: b.x, y: b.y }); const br = this.unitLayer.toLocal({ x: b.x + b.width, y: b.y + b.height });
+      this.targetHighlight.rect(tl.x - 6, tl.y - 6, br.x - tl.x + 12, br.y - tl.y + 12).stroke({ width: uid === hovered ? 5 : 3, color: uid === hovered ? PAL.gold3 : PAL.green3 });
     }
-    const v = this.enemyViews.get(uid);
-    if (!v) return;
-    const b = v.sprite.getBounds();
-    const tl = this.unitLayer.toLocal({ x: b.x, y: b.y });
-    const br = this.unitLayer.toLocal({ x: b.x + b.width, y: b.y + b.height });
-    this.targetHighlight.clear()
-      .rect(tl.x - 6, tl.y - 6, br.x - tl.x + 12, br.y - tl.y + 12)
-      .stroke({ width: 4, color: PAL.red2 });
-    this.targetHighlight.visible = true;
+    this.targetHighlight.visible = legal.size > 0;
+  }
+
+  private setEnemyHighlight(uid: number | null): void {
+    this.setTargetHighlights(uid === null ? new Set() : new Set([uid]), uid ?? undefined);
   }
 
   private onPointerMove(gx: number, gy: number): void {
+    if (!this.drag && this.pressedCard) {
+      const dx = gx - this.pressedCard.startX, dy = gy - this.pressedCard.startY;
+      if (Math.hypot(dx, dy) >= 8) {
+        const view = this.cardViews.get(this.pressedCard.uid);
+        if (view) {
+          const def = CARDS[view.card.defId];
+          this.drag = { view, needsEnemy: def.target === 'enemy' };
+          this.selectedCardUid = null; this.hoveredUid = null; view.zIndex = 200;
+        }
+        this.pressedCard = null;
+      }
+    }
     if (!this.drag) return;
     const local = this.handLayer.toLocal({ x: gx, y: gy });
     this.drag.view.position.set(local.x, local.y);
@@ -766,6 +818,10 @@ export class CombatScene extends Scene {
   }
 
   private async onPointerUp(gx: number, gy: number): Promise<void> {
+    if (!this.drag && this.pressedCard) {
+      const uid = this.pressedCard.uid; this.pressedCard = null;
+      await this.onCardClick(uid); return;
+    }
     if (!this.drag) return;
     const { view, needsEnemy } = this.drag;
     this.drag = null;
@@ -782,6 +838,7 @@ export class CombatScene extends Scene {
       }
     }
     if (played) {
+      this.selectedCardUid = null;
       this.busy = true;
       await this.playEvents(this.engine.drain());
       this.busy = false;
@@ -792,19 +849,75 @@ export class CombatScene extends Scene {
     }
   }
 
-  private onEnemyTap(uid: number): void {
+  private async onCardClick(uid: number): Promise<void> {
     if (this.busy) return;
-    if (this.potionTargeting !== null) {
-      const idx = this.potionTargeting;
-      this.cancelTargeting();
-      void this.doUsePotion(idx, uid);
+    const card = this.engine.hand.find(c => c.uid === uid); if (!card) return;
+    const availability = this.engine.cardAvailability(uid);
+    if (!availability.ok) { this.showFeedback(actionBlockReasonText(availability.reason)); return; }
+    const def = CARDS[card.defId];
+    if (def.target === 'enemy') {
+      this.selectedCardUid = uid;
+      this.skillTargeting = false; this.potionTargeting = null;
+      this.hintText.text = '请选择一个敌人（右键取消）';
+      this.setTargetHighlights(new Set(this.engine.enemies.filter(e => e.hp > 0).map(e => e.uid)));
+      this.refreshHand(); return;
     }
+    if (this.selectedCardUid === uid) { this.selectedCardUid = null; await this.doPlaySelectedCard(uid); }
+    else { this.selectedCardUid = uid; this.hintText.text = '再次点击同一张牌确认打出'; this.refreshHand(); }
+  }
+
+  private async doPlaySelectedCard(uid: number, targetUid?: number): Promise<void> {
+    const availability = this.engine.cardAvailability(uid, targetUid);
+    if (!availability.ok) { this.showFeedback(actionBlockReasonText(availability.reason)); this.refreshHand(); return; }
+    if (!this.engine.playCard(uid, targetUid)) { this.showFeedback('请选择一个合法敌人'); return; }
+    this.cancelTargeting(); this.busy = true;
+    await this.playEvents(this.engine.drain()); this.busy = false; this.refreshAll();
+  }
+
+  private legalSkillTargets(): Set<number> {
+    const id = this.game.run!.characterId;
+    return new Set(this.engine.enemies.filter(e => e.hp > 0 && (id === 'assassin' ? (e.statuses.poison ?? 0) > 0 : (e.statuses.burn ?? 0) > 0)).map(e => e.uid));
+  }
+
+  private async onSkillTap(): Promise<void> {
+    if (this.busy) { this.showFeedback('结算中，请稍候'); return; }
+    const a = this.engine.skillAvailability();
+    if (!a.ok) { this.showFeedback(actionBlockReasonText(a.reason)); return; }
+    if (this.game.run!.characterId === 'knight') { await this.doUseSkill(); return; }
+    this.skillTargeting = !this.skillTargeting;
+    this.selectedCardUid = null; this.potionTargeting = null;
+    this.hintText.text = this.skillTargeting ? '请选择技能目标（右键取消）' : '';
+    this.setTargetHighlights(this.skillTargeting ? this.legalSkillTargets() : new Set());
+  }
+
+  private async doUseSkill(targetUid?: number): Promise<void> {
+    const a = this.engine.skillAvailability(targetUid);
+    if (!a.ok || !this.engine.useCharacterSkill(targetUid)) { this.showFeedback(actionBlockReasonText(a.reason)); return; }
+    this.cancelTargeting(); this.busy = true;
+    await this.playEvents(this.engine.drain()); this.busy = false; this.refreshAll();
+  }
+
+  private showFeedback(text: string): void {
+    this.hintText.text = text;
+    const expected = text; delay(1, () => { if (!this.hintText.destroyed && this.hintText.text === expected) this.hintText.text = ''; });
+  }
+
+  private onEnemyTap(uid: number): void {
+    if (this.busy) { this.showFeedback('结算中，请稍候'); return; }
+    if (this.skillTargeting) { this.skillTargeting = false; this.setTargetHighlights(new Set()); void this.doUseSkill(uid); return; }
+    if (this.selectedCardUid !== null) { const cardUid = this.selectedCardUid; this.selectedCardUid = null; this.setTargetHighlights(new Set()); void this.doPlaySelectedCard(cardUid, uid); return; }
+    if (this.potionTargeting !== null) { const idx = this.potionTargeting; this.cancelTargeting(); void this.doUsePotion(idx, uid); }
   }
 
   private cancelTargeting(): void {
     this.potionTargeting = null;
+    this.skillTargeting = false;
+    this.selectedCardUid = null;
+    this.pressedCard = null;
+    this.setTargetHighlights(new Set());
     this.hintText.text = '';
     this.refreshPotions();
+    this.refreshHand();
   }
 
   private async onPotionTap(index: number): Promise<void> {
@@ -813,6 +926,8 @@ export class CombatScene extends Scene {
     if (!pid) return;
     if (POTIONS[pid].needsTarget) {
       this.potionTargeting = index;
+      this.selectedCardUid = null; this.skillTargeting = false;
+      this.setTargetHighlights(new Set(this.engine.enemies.filter(e => e.hp > 0).map(e => e.uid)));
       this.hintText.text = '选择一个目标（右键取消）';
       this.refreshPotions();
       return;
@@ -902,7 +1017,9 @@ export class CombatScene extends Scene {
           await this.animateDraw(ev.card);
           break;
         case 'playCard':
+          this.hero.setPose('action');
           await this.animatePlay(ev.card, ev.targetUid);
+          this.hero.setPose('idle');
           break;
         case 'damage': {
           const pos = this.unitPos(ev.target);
@@ -956,6 +1073,7 @@ export class CombatScene extends Scene {
         case 'die': {
           const v = this.enemyViews.get(ev.uid);
           if (v) {
+            v.setPose('dead');
             tween(v, { alpha: 0 }, 0.3);          // 血条/状态行随溶解淡出
             await this.fx.dissolve(v.sprite);
             v.destroy({ children: true });
@@ -967,8 +1085,10 @@ export class CombatScene extends Scene {
           // 敌人前顶 40px 再回（与其后续 damage 事件衔接）
           const v = this.enemyViews.get(ev.uid);
           if (v) {
+            v.setPose('action');
             await tweenAsync(v, { x: v.baseX - 40 }, 0.12, { ease: 'quadOut' });
             tween(v, { x: v.baseX }, 0.25, { ease: 'backOut' });
+            delay(0.25, () => { if (!v.destroyed) v.setPose('idle'); });
           }
           break;
         }
@@ -979,6 +1099,35 @@ export class CombatScene extends Scene {
           this.refreshEnergy();
           this.refreshHand();
           break;
+        case 'skillCharge':
+        case 'combo':
+        case 'focus':
+          this.refreshSkill();
+          this.refreshHand();
+          break;
+        case 'characterPassive': {
+          const character = CHARACTERS[ev.characterId];
+          const pos = ev.targetUid !== undefined ? this.unitPos(ev.targetUid) : this.unitPos('player');
+          void this.fx.floatText(pos.x, pos.y - 120, character.passive.name, 'heal');
+          await wait(0.15);
+          break;
+        }
+        case 'characterSkill': {
+          const pos = ev.targetUid !== undefined ? this.unitPos(ev.targetUid) : this.unitPos('player');
+          if (ev.characterId === 'knight') await this.fx.shieldFlash(pos.x, pos.y - 40);
+          else if (ev.characterId === 'assassin') await this.fx.poisonCloud(pos.x, pos.y);
+          else await this.fx.magic(pos.x, pos.y);
+          this.refreshSkill();
+          break;
+        }
+        case 'goldGained': {
+          sfx('coin');
+          const pos = this.unitPos('player');
+          void this.fx.floatText(pos.x, pos.y - 110, `+${ev.amount}金币`, 'heal');
+          this.refreshTopBar();
+          await wait(0.2);
+          break;
+        }
         case 'shuffle': {
           sfx('draw');
           // 弃牌堆数字缩零 + 抽牌堆弹跳
@@ -1051,7 +1200,7 @@ export class CombatScene extends Scene {
     if (!run) return;
     run.hp = Math.max(0, this.engine.player.hp);
     run.potions = [...this.engine.potions];
-    run.gold = Math.max(0, run.gold - this.engine.goldStolen);
+    run.gold = Math.max(0, run.gold - this.engine.goldStolen + this.engine.bonusGold);
   }
 
   // ---------------------------------------------------------------- 卡牌动画

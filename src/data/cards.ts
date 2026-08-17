@@ -1,7 +1,10 @@
-import type { CardDef, RngLike } from '../core/types';
+import type { CardDef, CardOwner, CharacterId, Rarity, RngLike } from '../core/types';
+import { CHARACTERS, DEFAULT_CHARACTER_ID } from './characters';
+
+type CardInput = Omit<CardDef, 'owner'> & { owner?: CardOwner };
 
 // 42 张卡牌定义。v 数值 = [基础, 升级]，desc 占位符 {d}/{b}/{m}/{m2} 对应 v 表键名。
-export const CARDS: Record<string, CardDef> = {
+const RAW_CARDS: Record<string, CardInput> = {
   // ---------- starter (3) ----------
   strike: {
     id: 'strike', name: '打击', type: 'attack', rarity: 'starter', cost: 1, target: 'enemy',
@@ -229,31 +232,135 @@ export const CARDS: Record<string, CardDef> = {
     desc: '对所有敌人造成{d}点伤害，施加{m}层灼烧。', v: { d: [10, 14], m: [2, 3] },
     play: c => { c.attack('all', c.n('d'), 1, 'fire'); c.applyStatus('all', 'burn', c.n('m')); },
   },
+
+  // ---------- assassin additions (9) ----------
+  assassinStrike: {
+    id: 'assassinStrike', name: '刺击', owner: 'assassin', type: 'attack', rarity: 'starter', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害。', v: { d: [6, 9] }, play: c => { c.attack(c.targetUid!, c.n('d'), 1, 'slash'); },
+  },
+  assassinDefend: {
+    id: 'assassinDefend', name: '闪身', owner: 'assassin', type: 'skill', rarity: 'starter', cost: 1, target: 'self',
+    desc: '获得{b}点格挡。', v: { b: [5, 8] }, play: c => c.gainBlock(c.n('b')),
+  },
+  backstep: {
+    id: 'backstep', name: '后撤步', owner: 'assassin', type: 'skill', rarity: 'common', cost: 1, target: 'self',
+    desc: '获得{b}点格挡，抽1张牌。', v: { b: [5, 8] }, play: c => { c.gainBlock(c.n('b')); c.draw(1); },
+  },
+  poisonNeedle: {
+    id: 'poisonNeedle', name: '毒针', owner: 'assassin', type: 'skill', rarity: 'common', cost: 0, target: 'enemy', exhaust: true,
+    desc: '施加{m}层中毒。消耗。', v: { m: [2, 4] }, play: c => c.applyStatus(c.targetUid!, 'poison', c.n('m')),
+  },
+  chainCut: {
+    id: 'chainCut', name: '连环切', owner: 'assassin', type: 'attack', rarity: 'common', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害2次；连击达到3时额外1次。', v: { d: [4, 6] },
+    play: c => c.attack(c.targetUid!, c.n('d'), c.comboValue() >= 3 ? 3 : 2, 'slash'),
+  },
+  smokeScreen: {
+    id: 'smokeScreen', name: '烟幕', owner: 'assassin', type: 'skill', rarity: 'common', cost: 1, target: 'self',
+    desc: '获得{b}点格挡；连击达到2时对所有敌人施加1层虚弱。', v: { b: [7, 10] },
+    play: c => { c.gainBlock(c.n('b')); if (c.comboValue() >= 2) c.applyStatus('all', 'weak', 1); },
+  },
+  pressAdvantage: {
+    id: 'pressAdvantage', name: '乘胜追击', owner: 'assassin', type: 'attack', rarity: 'uncommon', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害；连击达到2时抽2张牌。', v: { d: [8, 11] },
+    play: c => { c.attack(c.targetUid!, c.n('d'), 1, 'slash'); if (c.comboValue() >= 2) c.draw(2); },
+  },
+  toxicBladeDance: {
+    id: 'toxicBladeDance', name: '毒刃乱舞', owner: 'assassin', type: 'attack', rarity: 'uncommon', cost: 2, target: 'enemy',
+    desc: '造成3点伤害{m}次；每次命中后若目标仍存活则施加1层中毒。', v: { m: [3, 4] },
+    play: c => { for (let i = 0; i < c.n('m'); i++) { c.attack(c.targetUid!, 3, 1, 'poison'); if (!c.isDead(c.targetUid!)) c.applyStatus(c.targetUid!, 'poison', 1); } },
+  },
+  hundredBladesNight: {
+    id: 'hundredBladesNight', name: '百刃夜行', owner: 'assassin', type: 'attack', rarity: 'rare', cost: 2, target: 'enemy',
+    desc: '造成{d}点伤害4次；按当前连击追加攻击，最多3次。', v: { d: [4, 5] },
+    play: c => c.attack(c.targetUid!, c.n('d'), 4 + Math.min(3, c.comboValue()), 'slash'),
+  },
+  // ---------- mage additions (9) ----------
+  mageStrike: {
+    id: 'mageStrike', name: '火花', owner: 'mage', type: 'attack', rarity: 'starter', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害。', v: { d: [6, 9] }, play: c => c.attack(c.targetUid!, c.n('d'), 1, 'fire'),
+  },
+  mageDefend: {
+    id: 'mageDefend', name: '奥术屏障', owner: 'mage', type: 'skill', rarity: 'starter', cost: 1, target: 'self',
+    desc: '获得{b}点格挡。', v: { b: [5, 8] }, play: c => c.gainBlock(c.n('b')),
+  },
+  focus: {
+    id: 'focus', name: '聚能', owner: 'mage', type: 'skill', rarity: 'common', cost: 0, target: 'self', exhaust: true,
+    noExhaustWhenUpgraded: true, preservesFocus: true,
+    desc: '获得1层聚能并消耗（升级后不消耗）；本牌不消耗已有聚能。', v: {}, play: c => c.gainFocus(1),
+  },
+  scorchBolt: {
+    id: 'scorchBolt', name: '灼热弹', owner: 'mage', type: 'attack', rarity: 'common', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害，施加{m}层灼烧。', v: { d: [5, 7], m: [3, 4] },
+    play: c => { c.attack(c.targetUid!, c.n('d'), 1, 'fire'); c.applyStatus(c.targetUid!, 'burn', c.n('m')); },
+  },
+  fireRing: {
+    id: 'fireRing', name: '火环', owner: 'mage', type: 'attack', rarity: 'common', cost: 1, target: 'allEnemies',
+    desc: '对所有敌人造成{d}点伤害并施加{m}层灼烧。', v: { d: [4, 6], m: [1, 2] },
+    play: c => { c.attack('all', c.n('d'), 1, 'fire'); c.applyStatus('all', 'burn', c.n('m')); },
+  },
+  manaShield: {
+    id: 'manaShield', name: '法力护盾', owner: 'mage', type: 'skill', rarity: 'common', cost: 1, target: 'self',
+    desc: '获得{b}点格挡；若实际受到聚能减费，再获得5点格挡。', v: { b: [7, 10] },
+    play: c => c.gainBlock(c.n('b') + (c.wasFocusDiscounted() ? 5 : 0)),
+  },
+  emberDrain: {
+    id: 'emberDrain', name: '余烬汲取', owner: 'mage', type: 'attack', rarity: 'uncommon', cost: 1, target: 'enemy',
+    desc: '造成{d}点伤害；若目标原本有灼烧，抽2张牌。', v: { d: [7, 10] },
+    play: c => { const burned = c.targetStatus('burn') > 0; c.attack(c.targetUid!, c.n('d'), 1, 'fire'); if (burned) c.draw(2); },
+  },
+  moltenCore: {
+    id: 'moltenCore', name: '熔核术', owner: 'mage', type: 'attack', rarity: 'uncommon', cost: 2, target: 'enemy',
+    desc: '造成{d}点伤害并施加{m}层灼烧；若实际受到聚能减费，再施加3层灼烧。', v: { d: [10, 14], m: [5, 5] },
+    play: c => { c.attack(c.targetUid!, c.n('d'), 1, 'fire'); c.applyStatus(c.targetUid!, 'burn', c.n('m') + (c.wasFocusDiscounted() ? 3 : 0)); },
+  },
+  meteorFall: {
+    id: 'meteorFall', name: '流星坠落', owner: 'mage', type: 'attack', rarity: 'rare', cost: 3, upCost: 2, target: 'allEnemies',
+    desc: '对所有敌人造成{d}点伤害并施加4层灼烧；若实际受到聚能减费，伤害改为24。', v: { d: [18, 18] },
+    play: c => { c.attack('all', c.wasFocusDiscounted() ? 24 : c.n('d'), 1, 'fire'); c.applyStatus('all', 'burn', 4); },
+  },
 };
 
-// 初始卡组：5 打击 + 4 防御 + 1 重斩
-export const STARTER_DECK: string[] = [
-  'strike', 'strike', 'strike', 'strike', 'strike',
-  'defend', 'defend', 'defend', 'defend',
-  'bash',
-];
+const NEUTRAL_IDS = new Set(['cleave', 'ironWave', 'pommelStrike', 'shrugItOff', 'clothesline', 'uppercut', 'ghostArmor', 'battleTrance']);
+const ASSASSIN_IDS = new Set(['quickSlash', 'twinStrike', 'poisonStab', 'venomMist', 'ritualDagger', 'feed', 'reaper', 'limitBreak']);
+const MAGE_IDS = new Set(['flameSlash', 'whirlwind', 'shockwave', 'burningPact', 'infernoBlade', 'regenPower', 'thornsPower', 'fireBreathing']);
 
-// 奖励/商店卡池：60% common / 30% uncommon / 10% rare，同一次抽取不重复
-export function cardPool(rng: RngLike, count: number): string[] {
-  const byRarity: Record<'common' | 'uncommon' | 'rare', string[]> = { common: [], uncommon: [], rare: [] };
-  for (const c of Object.values(CARDS)) {
-    if (c.rarity !== 'starter') byRarity[c.rarity as 'common' | 'uncommon' | 'rare'].push(c.id);
-  }
+export const CARDS: Record<string, CardDef> = Object.fromEntries(
+  Object.entries(RAW_CARDS).map(([id, card]) => {
+    const owner: CardOwner = card.owner ?? (NEUTRAL_IDS.has(id) ? 'neutral' : ASSASSIN_IDS.has(id) ? 'assassin' : MAGE_IDS.has(id) ? 'mage' : 'knight');
+    return [id, { ...card, owner } as CardDef];
+  }),
+);
+
+
+// 骑士初始卡组（兼容旧调用）；新代码使用 CHARACTERS[id].starterDeck。
+export const STARTER_DECK: string[] = [...CHARACTERS.knight.starterDeck];
+
+export function eligibleCardIds(characterId: CharacterId, rarity?: Exclude<Rarity, 'starter'>): string[] {
+  const starter = new Set(CHARACTERS[characterId].starterDeck);
+  return Object.values(CARDS)
+    .filter(card => card.owner === characterId || card.owner === 'neutral')
+    .filter(card => card.rarity !== 'starter' && !starter.has(card.id))
+    .filter(card => rarity === undefined || card.rarity === rarity)
+    .map(card => card.id);
+}
+
+export function cardPool(rng: RngLike, characterId: CharacterId, count: number): string[];
+export function cardPool(rng: RngLike, count: number): string[];
+export function cardPool(rng: RngLike, characterOrCount: CharacterId | number, maybeCount?: number): string[] {
+  const characterId = typeof characterOrCount === 'number' ? DEFAULT_CHARACTER_ID : characterOrCount;
+  const count = typeof characterOrCount === 'number' ? characterOrCount : (maybeCount ?? 0);
+  const byRarity: Record<'common' | 'uncommon' | 'rare', string[]> = {
+    common: eligibleCardIds(characterId, 'common'), uncommon: eligibleCardIds(characterId, 'uncommon'), rare: eligibleCardIds(characterId, 'rare'),
+  };
   const out: string[] = [];
   const total = byRarity.common.length + byRarity.uncommon.length + byRarity.rare.length;
   while (out.length < Math.min(count, total)) {
     const roll = rng.next();
     const rarity = roll < 0.6 ? 'common' : roll < 0.9 ? 'uncommon' : 'rare';
     let candidates = byRarity[rarity].filter(id => !out.includes(id));
-    if (candidates.length === 0) {
-      // 该稀有度已抽空：从其余卡中补
-      candidates = [...byRarity.common, ...byRarity.uncommon, ...byRarity.rare].filter(id => !out.includes(id));
-    }
+    if (candidates.length === 0) candidates = [...byRarity.common, ...byRarity.uncommon, ...byRarity.rare].filter(id => !out.includes(id));
+    if (candidates.length === 0) break;
     out.push(rng.pick(candidates));
   }
   return out;

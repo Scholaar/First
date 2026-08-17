@@ -2,11 +2,11 @@ import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import { Scene } from '../engine/scene';
 import { VW, VH } from '../engine/app';
 import { PAL } from '../art/palette';
-import { nodeIcon, pixelButton, pixelPanel, heroPortrait, mapBackground } from '../art/uiArt';
+import { nodeIcon, pixelButton, pixelPanel, characterPortrait, mapBackground } from '../art/uiArt';
 import { sfx } from '../engine/audio';
 import type { MapNode, NodeType } from '../core/types';
 import { BOSS_ID, encounterPool } from '../data/enemies';
-import { RELICS, STARTER_RELIC } from '../data/relics';
+import { RELICS, availableRewardRelics } from '../data/relics';
 import { RNG } from '../core/rng';
 import { CARDS } from '../data/cards';
 
@@ -45,7 +45,7 @@ function findPath(nodes: MapNode[], targetId: number): Set<number> {
 
 /** 随机选取一件玩家尚未拥有的遗物（排除初始遗物） */
 function randomUnownedRelic(owned: string[]): string | null {
-  const pool = Object.keys(RELICS).filter(id => id !== STARTER_RELIC && !owned.includes(id));
+  const pool = availableRewardRelics(owned);
   return pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : null;
 }
 
@@ -250,7 +250,7 @@ export class MapScene extends Scene {
     if (run.currentNode < 0) return;
     const node = run.map.nodes.find(n => n.id === run.currentNode);
     if (!node) return;
-    this.miniHead = new Sprite(heroPortrait());
+    this.miniHead = new Sprite(characterPortrait(this.game.run!.characterId));
     this.miniHead.anchor.set(0.5);
     this.miniHead.scale.set(0.9);
     this.miniHead.position.set(this.nX(node.col), this.nY(node.row) - MINI_HEAD_OFFSET_Y);
